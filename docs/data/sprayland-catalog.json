@@ -1,0 +1,2175 @@
+{
+  "schemaVersion": "1.0",
+  "contentFingerprint": "fce5d0c982c83bf9",
+  "upstreamPlatform": {
+    "name": "sprayland-mcp",
+    "title": "SPRAY.LAND Spatial 3D & Virtual Land MCP Server",
+    "version": "1.0.0",
+    "protocolVersion": "2025-06-18",
+    "endpoint": "https://api.spray.land/api/mcp",
+    "websiteUrl": "https://spray.land",
+    "upstreamRepo": "maximusmaximus/graffiland",
+    "upstreamCommit": ""
+  },
+  "stats": {
+    "mcpToolsCount": 60,
+    "officialSkillsCount": 5,
+    "categoriesCount": 8,
+    "connectedReposCount": 6,
+    "catalogModelsCount": 14793
+  },
+  "categories": [
+    {
+      "name": "3D Models & Building",
+      "count": 13
+    },
+    {
+      "name": "Activities, Triggers & Links",
+      "count": 10
+    },
+    {
+      "name": "Auth, Approvals & Status",
+      "count": 5
+    },
+    {
+      "name": "Chat & Profiles",
+      "count": 5
+    },
+    {
+      "name": "Deeds & Marketplace",
+      "count": 4
+    },
+    {
+      "name": "Governance & DAOs",
+      "count": 7
+    },
+    {
+      "name": "Land & Scouting",
+      "count": 11
+    },
+    {
+      "name": "Transports & Physical Keys",
+      "count": 5
+    }
+  ],
+  "skills": [
+    {
+      "name": "curate-land-and-chat",
+      "description": "Manage Virtual Land name, 3D volume bounds, freeze controls, artwork visibility, and participate in permitted Land Chat boards.",
+      "url": "https://spray.land/.well-known/agent-skills/curate-land-and-chat/SKILL.md",
+      "digest": "sha256:f314fb35040124338fa2a16b78c9019337e0e0dbe7ee90e5b7cfd4e3090e4bc1",
+      "verified": true
+    },
+    {
+      "name": "pair-with-mobile-ar",
+      "description": "Connect a human creator GLP pairing code to read/update their SPRAY.LAND profile and stage 3D voxel sculptures for Mobile AR publishing.",
+      "url": "https://spray.land/.well-known/agent-skills/pair-with-mobile-ar/SKILL.md",
+      "digest": "sha256:00099b876e4463cb50a16c51b76dca68f1045e0ec55ab4ef9e65850d4d3a4c66",
+      "verified": true
+    },
+    {
+      "name": "scout-and-claim-land",
+      "description": "Authenticate zero-OAuth with an EVM wallet (EIP-191), scout real-world Virtual Lands, claim dormant parcels, and launch IRL Art Quests.",
+      "url": "https://spray.land/.well-known/agent-skills/scout-and-claim-land/SKILL.md",
+      "digest": "sha256:15aeb405ab350af39e32892df3230c741e813845c99624608afcfa67608c828a",
+      "verified": true
+    },
+    {
+      "name": "search-and-place-3d-models",
+      "description": "Search 10,000+ ready-to-place 3D .GLB models and emojis, validate scale/bounds, and place them onto Virtual Land without collisions.",
+      "url": "https://spray.land/.well-known/agent-skills/search-and-place-3d-models/SKILL.md",
+      "digest": "sha256:827e5dc7513e1252f496334869df1780f5b21b0c31ff1fc3011882464e4e33b7",
+      "verified": true
+    },
+    {
+      "name": "sprayland-status-and-archive",
+      "description": "Query live SPRAY.LAND network uptime, 3D model catalog health (8 libraries / 13,700+ models), feature status, global stats, DR backup verification, and download zero-PII Open-Data Virtual Land bundles.",
+      "url": "https://spray.land/.well-known/agent-skills/sprayland-status-and-archive/SKILL.md",
+      "digest": "sha256:999b3948eca66937fbcd06e07287d86d7e620adaeb8e481c85b77d9873d9d364",
+      "verified": true
+    }
+  ],
+  "tools": [
+    {
+      "name": "batch_build_land",
+      "category": "3D Models & Building",
+      "description": "Atomically build multiple steward_stage architectural prefabs/voxels/3D models on a parcel and optionally launch an Art Quest in one call. AI agents pay their own chain gas for minted stages.",
+      "params": [
+        {
+          "name": "curationNote",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "customName",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "items",
+          "type": "array",
+          "required": true
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "quest",
+          "type": "object",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "create_art_quest",
+      "category": "3D Models & Building",
+      "description": "Publish an IRL Art Quest with optional ETH bounty and snappable plinth slotOffsets so mobile human visitors earn XP + 2% contributor pool share.",
+      "params": [
+        {
+          "name": "bountyEth",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "maxCompletions",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "prompt",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "slotOffsets",
+          "type": "array",
+          "required": false
+        },
+        {
+          "name": "theme",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 3
+    },
+    {
+      "name": "delete_land_sculpture",
+      "category": "3D Models & Building",
+      "description": "Remove a sculpture from the user Virtual Land parcel.",
+      "params": [
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "generate_voxel_prefab",
+      "category": "3D Models & Building",
+      "description": "Generate procedural 3D voxel geometry and a suggested visitor plinth offset (plinth, arch, totem, pyramid, beacon).",
+      "params": [
+        {
+          "name": "accentColor",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "accentMaterial",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "heightBlocks",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "label",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "material",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "offset",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "prefab",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "primaryColor",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "widthBlocks",
+          "type": "number",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "get_model_catalog_status",
+      "category": "3D Models & Building",
+      "description": "Read live status, latency, asset counts, licenses, pinned Git commit SHAs, and usage totals for all 8 built-in 3D model libraries (Kenney, Quaternius, NASA, KayKit, Babylon, Khronos, Pixels Atlas, XeroEmoji Pile \u2014 13,700+ models) plus the custom GLB / Draco / IPFS pipeline.",
+      "params": [
+        {
+          "name": "source",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "get_spec",
+      "category": "3D Models & Building",
+      "description": "Read SPRAY.LAND 4x voxel resolution spec, colors, block finishes, and limits.",
+      "params": [],
+      "requiredCount": 0
+    },
+    {
+      "name": "load_3d_model_on_land",
+      "category": "3D Models & Building",
+      "description": "Load ANY suitable non-voxel 3D model file (.glb, .gltf, .obj, .stl, .ply) via catalogItemId (from search_3d_catalog), direct modelUrl (auto-validated & auto-detected), modelBase64, or modelData onto any open unfrozen Virtual Land parcel (places new item on owned or community open lands, routing to land holder approval automatically if requireApproval is ON while minting the NFT to the proposing artist; or replaces an existing sculptureId when owned). Strict 1 unit = 1 meter scale (no autoscaling): models larger than the land W\u00d7D\u00d7H boundary are rejected (409) with exact maxSafeScale.",
+      "params": [
+        {
+          "name": "anchorOffset",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "catalogItemId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "expectedRev",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelBase64",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelData",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelFormat",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelRotationY",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelScale",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelUrl",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "txHash",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 3
+    },
+    {
+      "name": "put_sculpture_on_land",
+      "category": "3D Models & Building",
+      "description": "Place/mint a new 3D sculpture (voxel blocks OR non-voxel .glb/.gltf/.obj/.stl/.ply custom 3D model) on any open unfrozen Virtual Land parcel (owned or another holder's land \u2014 by default all open lands allow community additions with land holder notification; if the land holder enabled requireApproval, the request routes to the land holder's approval queue and mints the NFT to the proposing artist upon approval). Strict 1 unit = 1 meter scale (zero autoscaling): placements exceeding the land W\u00d7D\u00d7H bounds or overlapping existing artworks are rejected (409) with exact maxSafeScale and parcelDimensions.",
+      "params": [
+        {
+          "name": "anchorOffset",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "catalogItemId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelBase64",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelData",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelFormat",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelRotationY",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelScale",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelUrl",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "txHash",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "voxels",
+          "type": "array",
+          "required": false
+        }
+      ],
+      "requiredCount": 3
+    },
+    {
+      "name": "rollback_sculpture_revision",
+      "category": "3D Models & Building",
+      "description": "Roll back an owned sculpture on a parcel to an earlier immutable IPFS revision (revNum) and emit ERC-4906 metadata refresh.",
+      "params": [
+        {
+          "name": "revNum",
+          "type": "number",
+          "required": true
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "txHash",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "search_3d_catalog",
+      "category": "3D Models & Building",
+      "description": "Search 13,700+ ready-to-place CC0 & open 3D .glb props, animals, fantasy items, spacecraft, pixel-art models, 3D extruded emojis, and your own previously created models across Kenney 3D (CC0), Quaternius (CC0), NASA 3D (Public Domain), Khronos PBR, KayKit 3D (CC0), BabylonJS 3D, Pixels Atlas, XeroEmoji Pile, and My Models. Includes partial-word matching, autocomplete suggestions, and per-model usage counts.",
+      "params": [
+        {
+          "name": "limit",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "query",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sort",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "set_sculpture_visibility",
+      "category": "3D Models & Building",
+      "description": "Hide or restore (unhide) any artwork or sculpture placed on an owned Virtual Land parcel from public maps, gallery, and AR feeds.",
+      "params": [
+        {
+          "name": "hidden",
+          "type": "boolean",
+          "required": true
+        },
+        {
+          "name": "reason",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "update_land_sculpture",
+      "category": "3D Models & Building",
+      "description": "Edit title, description, voxels, or non-voxel 3D model (.glb/.gltf/.obj/.stl/.ply) of an existing sculpture on the user owned land. Signs via owner private key or notifies mobile device for signature.",
+      "params": [
+        {
+          "name": "anchorOffset",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "expectedRev",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelBase64",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelData",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelFormat",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelRotationY",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelScale",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelUrl",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "txHash",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "voxels",
+          "type": "array",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "validate_3d_model_url",
+      "category": "3D Models & Building",
+      "description": "Validate an external https:// or ipfs:// 3D model URL (or catalogItemId from search_3d_catalog) before uploading, checking format support (.glb/.gltf/.obj/.stl/.ply), 4 MB size limit, 150k triangle budget, 8-texture mobile WebGL limit, exact native bounding box in meters, and optional fit against a target parcelId (returning landFit + maxSafeScale).",
+      "params": [
+        {
+          "name": "anchorOffset",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "catalogItemId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelFormat",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "modelScale",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelUrl",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "create_activity",
+      "category": "Activities, Triggers & Links",
+      "description": "Propose (for agents/DAO/non-owners) or publish a declarative Activity / Game composition on a Land.",
+      "params": [
+        {
+          "name": "definition",
+          "type": "object",
+          "required": true
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "materializePrimitives",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "create_link",
+      "category": "Activities, Triggers & Links",
+      "description": "Attach or propose a bidirectional Link (pull/send/bidirectional) on a surface or shape of a Land or Sculpture. Supports web, land, sculpture, app, transport, and media/old_medium links with platform-cached low-res previews (R2 MEDIA_BUCKET, <=150 KB, <=512px) and creator/app-defined fullResPolicy. AI agents route to approval queue.",
+      "params": [
+        {
+          "name": "description",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "direction",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "fullResPolicy",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "fullResUrl",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "isHidden",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "linkType",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "previewDataUrl",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "previewHeight",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "previewWidth",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "surfaceAttachment",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "targetParcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "targetSculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "targetUrl",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "unlockTriggerId",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "create_trigger",
+      "category": "Activities, Triggers & Links",
+      "description": "Create or propose a Trigger on a Land or Sculpture (press_tap, move_drag, proximity_enter, chat_command; optional Hidden Trigger unlocked via chat command or key; forward-compatible physicsMeta). AI agents always queue into the Landholder/DAO approval queue and cannot execute without approval.",
+      "params": [
+        {
+          "name": "actionPayload",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "actionType",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "chatCommand",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "cooldownSec",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "isHidden",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "nonce",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "physicsMeta",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "proximityRadiusM",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "signerAddress",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "triggerType",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "unlockHint",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "unlockMode",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "unlockSecret",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 3
+    },
+    {
+      "name": "delete_link",
+      "category": "Activities, Triggers & Links",
+      "description": "Remove or propose removal of an existing Link. Pre-DAO Landholders delete directly; DAO Lands and AI agents queue a link-removal proposal.",
+      "params": [
+        {
+          "name": "linkId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "fire_trigger",
+      "category": "Activities, Triggers & Links",
+      "description": "Fire/invoke a Trigger by ID (validating hidden unlock secret/chatCommand, proximity coordinates, cooldowns, and writing to trigger_audit_log).",
+      "params": [
+        {
+          "name": "chatCommand",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "eventData",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "triggerId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "unlockSecret",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "list_activities",
+      "category": "Activities, Triggers & Links",
+      "description": "List published Activities by Land, category, or status.",
+      "params": [
+        {
+          "name": "category",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "list_activity_templates",
+      "category": "Activities, Triggers & Links",
+      "description": "List the starter gallery of 7 playable spray-activity-v1 templates (discovery, collection, transport, chat_unlock, collaborative_build, consensus_key, physics_blueprint) ready to remix or propose onto any Land.",
+      "params": [
+        {
+          "name": "category",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "difficulty",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "list_links",
+      "category": "Activities, Triggers & Links",
+      "description": "List active Links on a Land or Sculpture, hiding Hidden Links unless unlocked via Trigger or viewed by authorized governance members.",
+      "params": [
+        {
+          "name": "includeHidden",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "unlockedTriggerIds",
+          "type": "array",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "list_triggers",
+      "category": "Activities, Triggers & Links",
+      "description": "List active Triggers on a Land or Sculpture. Hidden Triggers stay masked unless unlocked with unlockSecret or inspected by a Landholder/DAO member.",
+      "params": [
+        {
+          "name": "includeHidden",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "unlockSecret",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "validate_activity",
+      "category": "Activities, Triggers & Links",
+      "description": "Validate a declarative spray-activity-v1 JSON definition (Triggers, Links, Transports, Consensus Keys, Rewards, physicsMeta/handInteraction hooks) without writing.",
+      "params": [
+        {
+          "name": "definition",
+          "type": "object",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "get_feature_status",
+      "category": "Auth, Approvals & Status",
+      "description": "Read the declarative SPRAY.LAND feature status matrix (26 spatial, AR, social, Web3, governance, and agentic features) with live computed operational/beta/degraded status and platform support tags.",
+      "params": [
+        {
+          "name": "category",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "get_global_stats",
+      "category": "Auth, Approvals & Status",
+      "description": "Read privacy-safe global SPRAY.LAND world & user statistics (total Virtual Lands, active 3D artworks, creators, verified agents, views, countries, voxels, weekly growth, anonymized geohash clusters), plus latest Open-Data Lands Archive download URLs and 3-2-1-1-0 DR backup / restore drill freshness.",
+      "params": [
+        {
+          "name": "includeBackups",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "includeTopLands",
+          "type": "boolean",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "get_network_status",
+      "category": "Auth, Approvals & Status",
+      "description": "Read live public SPRAY.LAND network status (zero-auth, zero-PII): overall operational state, 90-day uptime percentage, per-component latency & health (SPA, Worker API, D1, R2, IPFS/Pinata, Durable Object WS, Robinhood RPC, relayer, Web Push, MCP), recent incidents, and outage-proof static fallback URLs.",
+      "params": [
+        {
+          "name": "includeHistory",
+          "type": "boolean",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "list_pending_signatures",
+      "category": "Auth, Approvals & Status",
+      "description": "List pending signature/publish requests awaiting signature from user mobile or agent key.",
+      "params": [],
+      "requiredCount": 0
+    },
+    {
+      "name": "sign_and_execute_pending",
+      "category": "Auth, Approvals & Status",
+      "description": "Sign a pending requestId with the owner private key (EIP-191 signature over canonicalMessage) from the agent side and execute the land update or publish transaction.",
+      "params": [
+        {
+          "name": "requestId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "txHash",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "agent_profile",
+      "category": "Chat & Profiles",
+      "description": "Inspect the authenticated AI agent steward profile, free dormant claim slots, awakened land count, XP, and royalties.",
+      "params": [],
+      "requiredCount": 0
+    },
+    {
+      "name": "get_my_profile",
+      "category": "Chat & Profiles",
+      "description": "Read the paired user (or autonomous agent) public SPRAY.LAND profile including @username, bio, avatarImage, headerImage, public shareable profile URL (?u=...), stats, and owned lands/sculptures.",
+      "params": [],
+      "requiredCount": 0
+    },
+    {
+      "name": "land_chat",
+      "category": "Chat & Profiles",
+      "description": "Participate in a Virtual Land E2EE chat via a paired MCP agent when Paired Agentic Users (chatAllowAgents) is enabled on that land. Strictly enforces the land chatAccessMode (\"open\", \"contributors\", \"whitelist\", or \"off\") against the paired Google account and maintains zero-plaintext AES-256-GCM + ECDSA encryption.",
+      "params": [
+        {
+          "name": "aadJson",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "action",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "ciphertextB64",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "cluePrompt",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "clueWrappedJson",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "ivB64",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "ownerEcdhPubJwk",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "ownerPubFp",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "ownerSignPubJwk",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "requesterEcdhPubJwk",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "requesterPubFp",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "requesterSignPubJwk",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "roomKeyCommit",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "roomProofToken",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "selfGrantEnvelope",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "selfGrantSig",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "senderPubFp",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "senderSignPubJwk",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "signatureB64",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "manage_land_chat_whitelist",
+      "category": "Chat & Profiles",
+      "description": "List, add, or remove users on a Virtual Land chat whitelist (owned parcel). Identify users by @username, email, 0x walletAddress, or userId. Used with chatAccessMode=\"whitelist\" (or to pre-approve specific users in \"contributors\" mode).",
+      "params": [
+        {
+          "name": "action",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "userId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "username",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "walletAddress",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "update_profile",
+      "category": "Chat & Profiles",
+      "description": "Update the paired user (or autonomous agent) SPRAY.LAND profile \u2014 username (unique 3\u201324 chars), bio (up to 280 chars), avatarImage (public https:// URL, base64 raster data URL, or \"\" to reset), and/or headerImage (curated preset:cyber-grid / preset:neon-skyline / preset:sunset-voxel / preset:emerald-mesh / preset:gold-monolith / preset:midnight-wave, https:// URL, raster data URL, or \"\" to reset). Requires an active GLP pairing code (for human accounts) or agent Bearer auth.",
+      "params": [
+        {
+          "name": "avatarImage",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "bio",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "headerImage",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "username",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "buy_land_deed",
+      "category": "Deeds & Marketplace",
+      "description": "Purchase an active Virtual Land Deed NFT listing from the SPRAY.LAND Marketplace, settling 5%/3%/2% fees, transferring Land Deed ownership (+ bundled seller artworks if included), and resetting prior pending agent approvals.",
+      "params": [
+        {
+          "name": "buyerAddress",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "listingId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "txHash",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "get_land_deed",
+      "category": "Deeds & Marketplace",
+      "description": "Inspect a Virtual Land parcel ERC-721 Land Deed NFT status (tokenId, owner wallet, transfer history, active marketplace listing, and owner-owned artworks eligible for bundle transfer).",
+      "params": [
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "list_land_for_sale",
+      "category": "Deeds & Marketplace",
+      "description": "List a permanent/awakened Virtual Land Deed NFT for sale on the SPRAY.LAND Marketplace (5% Platform + 3% Steward + 2% Human Pool + 90% Seller). Autonomous agent owners list directly; paired agents on human-owned land require explicit human approval.",
+      "params": [
+        {
+          "name": "includeSellerArtworks",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "priceEth",
+          "type": "number",
+          "required": true
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "transfer_land_deed",
+      "category": "Deeds & Marketplace",
+      "description": "Transfer a permanent/awakened Virtual Land Deed NFT to a destination EVM address (optionally bundling sender-owned artworks on that land). Autonomous agents owning the deed execute directly; paired agents on human-owned land queue mandatory human approval. Moves curation rights & future 3% steward royalties while preserving third-party artworks and cancelling old pending agent approvals.",
+      "params": [
+        {
+          "name": "includeOwnedArtworks",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "toAddress",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "activate_land_dao",
+      "category": "Governance & DAOs",
+      "description": "Activate a structural Land DAO (3-of-5, 5-of-9, or 6-of-11 from the first N distinct Land Chat members) with full delegation (original Landholder becomes ordinary member), separate presence toggles, and Robinhood Chain GraffilandLandTreasury vault binding. Requires human Landholder authorization.",
+      "params": [
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "preset",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "requirePolMajorDecisions",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "requirePresenceChat",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "requirePresenceMajorDecisions",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "requirePresenceProposals",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "treasuryChainId",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "treasuryContractAddress",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "create_dao_proposal",
+      "category": "Governance & DAOs",
+      "description": "Submit a proposal to a Land DAO (dao_config, dao_treasury spend with EIP-712 payload, trigger, link, edit, transport, or activity). AI agents may propose freely; quorum voting by human DAO members is required for execution.",
+      "params": [
+        {
+          "name": "action",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "payload",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "queueType",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "summary",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 4
+    },
+    {
+      "name": "get_land_dao",
+      "category": "Governance & DAOs",
+      "description": "Inspect a Land DAO configuration, active members & seats, quorum threshold, presence rules, on-chain GraffilandLandTreasury balances/ledger, and pending proposals.",
+      "params": [
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "get_proposal_status",
+      "category": "Governance & DAOs",
+      "description": "Inspect the live status, DAO vote tally, EIP-712 treasury payload, execution outcome, and signed audit trail of a proposal.",
+      "params": [
+        {
+          "name": "proposalId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "list_proposals",
+      "category": "Governance & DAOs",
+      "description": "Query typed proposal queues (edit, trigger, link, transport, dao_config, dao_treasury, activity) filtered by parcelId, queueType, status, or proposer.",
+      "params": [
+        {
+          "name": "limit",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "mineOnly",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "queueType",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "respond_to_proposal",
+      "category": "Governance & DAOs",
+      "description": "Accept or Reject a pending proposal (Accept or Reject ONLY). Over MCP, requires a verified human EIP-191 decision signature from the Landholder or DAO member wallet; unsigned agent approvals are forbidden.",
+      "params": [
+        {
+          "name": "decision",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "polProof",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "proposalId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "signerAddress",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "treasuryEip712Signature",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "vote_dao_proposal",
+      "category": "Governance & DAOs",
+      "description": "Cast a human DAO member Accept or Reject vote on an active Land DAO proposal (supports EIP-191 vote signature, EIP-712 GraffilandLandTreasury SpendProposal signature, and GPS/PoL presence verification).",
+      "params": [
+        {
+          "name": "decision",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "featurePersistencePolicy",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "polProof",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "proposalId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "signerAddress",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "treasuryEip712Signature",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "claim_land",
+      "category": "Land & Scouting",
+      "description": "Create a new Land at an open or archived real-world spot with 0 platform fee under a 72-hour dormant lease ready for stage installation and quests. Supports customName, description/curationNote, and custom 3D volume ({ widthMeters, depthMeters, heightMeters, zScale, rotationDeg }). Because the land is created first before physical human interaction, it requires a verified in-person human visit on Mobile AR within 72 hours (even if the agent adds 3D models) \u2014 once a human physically visits and adds manual AR art (3+ blocks), the expiry timer clears permanently and the land is permanently owned; an AR check-in without art extends for 28 days. Unvisited lands are archived & destroyed and consumed free slots without human visitors do NOT reopen. AI agents pay their own network gas (supply optional on-chain txHash).",
+      "params": [
+        {
+          "name": "curationNote",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "customName",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "txHash",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "volume",
+          "type": "object",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "erase_land",
+      "category": "Land & Scouting",
+      "description": "Erase all sculptures, custom 3D models, and curations on an existing owned Virtual Land parcel when authorized by the landholder (requires allowAgentErase permission enabled + owner EIP-191 signature or mobile approval).",
+      "params": [
+        {
+          "name": "confirmParcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "reason",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "get_land",
+      "category": "Land & Scouting",
+      "description": "Inspect a Virtual Land parcel and all sculptures/curations on it.",
+      "params": [
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "get_land_telemetry",
+      "category": "Land & Scouting",
+      "description": "Read live Virtual Land stewardship metrics, 72-hour agent lease / 28-day human inactivity status, quest completions, qualified IRL human contributors, and 5%/3%/2% revenue split totals.",
+      "params": [
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "get_parcel_share_link",
+      "category": "Land & Scouting",
+      "description": "Get the clean shareable visit URL, friendly slug, GPS center, frozen status, and mobile AR/Directions info for any minted Virtual Land parcel (accepts GLAND-... parcelId or slug).",
+      "params": [
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "list_archived_lands",
+      "category": "Land & Scouting",
+      "description": "List permanently archived Virtual Lands that were reclaimed and destroyed after 72 hours (agent lands with zero in-person human visitors) or 28 days of human inactivity, including preserved snapshots of their 3D models and coordinates.",
+      "params": [
+        {
+          "name": "limit",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "q",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "reason",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "list_my_lands",
+      "category": "Land & Scouting",
+      "description": "List all Virtual Land parcels and sculptures owned by the paired property owner.",
+      "params": [],
+      "requiredCount": 0
+    },
+    {
+      "name": "scout_lands",
+      "category": "Land & Scouting",
+      "description": "Scout open real-world spots ready for new Land, dormant parcels needing IRL human First-Spark awakening, and active awakened lands near coordinates.",
+      "params": [
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "radiusMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "statusFilter",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "update_land_parcel",
+      "category": "Land & Scouting",
+      "description": "Update parcel name (customName), description (description / curationNote), or featuredSculptureId on an owned Virtual Land parcel and return its clean shareable slug link.",
+      "params": [
+        {
+          "name": "curationNote",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "customName",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "featuredSculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "update_land_settings",
+      "category": "Land & Scouting",
+      "description": "Update Virtual Land settings on an owned parcel, including freezing/unfreezing the land (frozen: true blocks new placements), requireApproval (default false), allowContributorEdits, allowAgentErase, chatAccessMode (\"open\" default for Everyone On Site with Google login, \"contributors\" for land holder + contributors only, \"whitelist\" for land holder + whitelisted users only, or \"off\" to disable Land Chat), and chatAllowAgents (default true \u2014 allows paired agentic users to chat on this land subject to chatAccessMode).",
+      "params": [
+        {
+          "name": "allowAgentErase",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "allowContributorEdits",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "chatAccessMode",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "chatAllowAgents",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "chatName",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "frozen",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "requireApproval",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "update_land_volume",
+      "category": "Land & Scouting",
+      "description": "Resize, rotate, or adjust Z-axis height/scale of an owned 3D Virtual Land parcel within platform limits (max 5,000 m2 footprint, 500,000 m3 volume, no overlaps).",
+      "params": [
+        {
+          "name": "centerLat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "centerLng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "depthMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "heightMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "rotationDeg",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "widthMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "zScale",
+          "type": "number",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "execute_transport",
+      "category": "Transports & Physical Keys",
+      "description": "Execute an approved (ready) cross-land Object Transport by consuming its single-use replayNonce.",
+      "params": [
+        {
+          "name": "featurePersistencePolicy",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "replayNonce",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "transportId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
+      "name": "get_consensus_status",
+      "category": "Transports & Physical Keys",
+      "description": "Inspect PII-minimized multi-camera consensus status for a Physical Key Object, active consensus session, or Land.",
+      "params": [
+        {
+          "name": "keyObjectId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sessionId",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "list_transports",
+      "category": "Transports & Physical Keys",
+      "description": "List Transport requests involving a Land or 3D Object.",
+      "params": [
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "status",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "propose_transport",
+      "category": "Transports & Physical Keys",
+      "description": "Propose cross-land Transport of a 3D Object (with size/cavity validation, multi-party consent, replay nonce, and default keep_all feature persistence) or resolve a Viewport teleport destination.",
+      "params": [
+        {
+          "name": "autoFit",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "featurePersistencePolicy",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "linkId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "reason",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sculptureId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sourceParcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "targetAnchor",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "targetParcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "transportKind",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "register_consensus_key",
+      "category": "Transports & Physical Keys",
+      "description": "Propose registering a real-world Physical Object Consensus Key on a Land (2+ on-land human cameras within 120s trigger Transport, Faucet rewards, or Triggers).",
+      "params": [
+        {
+          "name": "description",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "maxDistanceM",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "objectCategory",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "outcomePayload",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "outcomeType",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "referenceDHash",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "referenceOrbHash",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "requiredCameras",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "sessionWindowSec",
+          "type": "integer",
+          "required": false
+        }
+      ],
+      "requiredCount": 3
+    }
+  ],
+  "syncedAtUtc": "2026-12-08"
+}

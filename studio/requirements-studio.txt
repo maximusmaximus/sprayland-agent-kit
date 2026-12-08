@@ -1,0 +1,9 @@
+# Optional GPU 3D Studio dependencies (in addition to ../requirements.txt)
+fastapi>=0.115
+uvicorn[standard]>=0.32
+pydantic>=2.8
+scipy>=1.13
+rembg>=2.0.59
+pymeshlab>=2023.12
+fast-simplification>=0.1.7
+# Install CUDA-enabled torch matching your GPU separately: https://pytorch.org/get-started/locally/

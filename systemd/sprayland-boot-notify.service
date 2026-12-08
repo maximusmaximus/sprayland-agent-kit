@@ -1,0 +1,15 @@
+[Unit]
+Description=SPRAY.LAND Agent Boot Recovery, Offline Resume & Kitchen Sink Keyboard Pin
+After=network-online.target hermes-gateway.service
+Wants=network-online.target hermes-gateway.service
+
+[Service]
+Type=oneshot
+Environment=HOME=%h
+ExecStartPre=/bin/sleep 8
+ExecStart=%h/.hermes/hermes-agent/venv/bin/python %h/sprayland-agent-kit-kit/bin/spray_resume.py resume --boot --notify
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

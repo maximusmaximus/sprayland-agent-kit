@@ -1,0 +1,6 @@
+numpy>=1.24
+pillow>=10.0
+fonttools>=4.50
+shapely>=2.0
+mapbox-earcut>=1.0
+trimesh>=4.4

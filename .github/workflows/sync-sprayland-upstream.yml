@@ -1,0 +1,105 @@
+name: Sync SPRAY.LAND Upstream Tooling
+
+on:
+  schedule:
+    # Daily at 06:00 UTC — keeps MCP tools, schemas & GitHub Pages catalog aligned with spray.land
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      direct_commit:
+        description: "Commit directly to main instead of opening a pull request"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-sprayland-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Fetch & SHA-256 verify latest SPRAY.LAND tooling
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/sync_repo_catalog.py --summary-file /tmp/sync_summary.md
+
+      - name: Check for schema or skill changes
+        id: diff
+        run: |
+          if git diff --quiet docs/data/sprayland-catalog.json docs/TOOLS.md; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run full verification suite on updated catalog
+        if: steps.diff.outputs.changed == 'true'
+        run: |
+          python scripts/sync_repo_catalog.py --check
+          pytest
+          python tests/secret_scan.py .
+
+      - name: Direct commit to main (when requested)
+        if: steps.diff.outputs.changed == 'true' && inputs.direct_commit == true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data/sprayland-catalog.json docs/TOOLS.md
+          git commit -m "chore(sync): update SPRAY.LAND MCP tool catalog and skills"
+          git push origin main
+
+      - name: Open or update pull request with latest SPRAY.LAND tooling
+        if: steps.diff.outputs.changed == 'true' && inputs.direct_commit != true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="chore/sync-sprayland-tooling"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add docs/data/sprayland-catalog.json docs/TOOLS.md
+          git commit -m "chore(sync): update SPRAY.LAND MCP tool catalog and skills"
+          git push --force origin "$BRANCH"
+          SUMMARY="$(cat /tmp/sync_summary.md)"
+          if gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number' | grep -q '[0-9]'; then
+            PR_NUM="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+            gh pr edit "$PR_NUM" --body "## Automated SPRAY.LAND Tooling Sync
+
+          ${SUMMARY}
+
+          All unit tests, SHA-256 skill digests, and secret/privacy scans passed."
+          else
+            gh pr create \
+              --base main \
+              --head "$BRANCH" \
+              --title "chore(sync): update SPRAY.LAND MCP tool catalog & official skills" \
+              --body "## Automated SPRAY.LAND Tooling Sync
+
+          ${SUMMARY}
+
+          - Verified against \`https://spray.land/.well-known/mcp/server-card.json\`
+          - Verified SHA-256 digests against \`https://spray.land/.well-known/agent-skills/index.json\`
+          - Merging automatically rebuilds the live GitHub Pages tool explorer."
+          fi

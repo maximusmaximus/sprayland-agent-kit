@@ -1,0 +1,10 @@
+[Unit]
+Description=SPRAY.LAND Weekly Venice M-Tier Model Auto-Router Refresh
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=%h
+ExecStart=%h/.hermes/hermes-agent/venv/bin/python %h/sprayland-agent-kit-kit/bin/spray_venice.py refresh --notify --restart-if-changed
+StandardOutput=journal
+StandardError=journal

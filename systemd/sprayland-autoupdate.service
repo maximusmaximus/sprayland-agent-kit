@@ -1,0 +1,10 @@
+[Unit]
+Description=SPRAY.LAND Private Repo Safe Auto-Updater
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=%h
+ExecStart=/usr/bin/env bash %h/sprayland-agent-kit-kit/bin/spray_autoupdate.sh
+StandardOutput=journal
+StandardError=journal

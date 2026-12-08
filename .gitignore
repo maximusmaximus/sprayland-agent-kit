@@ -1,0 +1,22 @@
+# Secrets & runtime state (never commit)
+.env
+*.env
+*.key
+*.pem
+wallet.json
+auth_cache.json
+pairing.json
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+.tmp/
+tmp/
+previews/
+generated/
+.DS_Store
+Thumbs.db

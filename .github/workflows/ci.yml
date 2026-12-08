@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-tests:
+    name: Python ${{ matrix.python-version }} (Lint, Tests & Privacy Scan)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Lint syntax & undefined symbols (Ruff)
+        run: ruff check bin scripts tests hermes_plugin studio
+
+      - name: Run unit tests with coverage
+        run: pytest --cov=bin --cov-report=term-missing:skip-covered
+
+      - name: Secret & privacy leak scan
+        run: python tests/secret_scan.py .
+
+      - name: Validate synced SPRAY.LAND catalog metadata
+        run: python scripts/sync_repo_catalog.py --check
+
+  js-and-shell-checks:
+    name: Node.js & Shell Syntax Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check JS / MJS syntax
+        run: |
+          node --check studio/render_pbr_preview.mjs
+          node --check docs/app.js
+
+      - name: Check shell script syntax
+        run: |
+          for f in bin/*.sh; do
+            echo "Checking $f"
+            bash -n "$f"
+          done

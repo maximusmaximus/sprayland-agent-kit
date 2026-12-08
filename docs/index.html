@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>sprayland-agent-kit — AI Agent Toolkit for SPRAY.LAND</title>
+  <meta name="description" content="Open-source autonomous and human-paired AI agent toolkit for SPRAY.LAND spatial AR virtual lands. 60 live MCP tools, 14,793+ 3D models, precision .glb craft, binary UV/orientation auditors, and Telegram Review Each / Approve All visual gates." />
+  <meta property="og:title" content="sprayland-agent-kit — AI Agent Toolkit for SPRAY.LAND" />
+  <meta property="og:description" content="Build, preview, audit, and deploy 3D spatial AR experiences on real-world Virtual Lands with 60 auto-synced MCP tools and zero unreviewed uploads." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://maximusmaximus.github.io/sprayland-agent-kit/" />
+  <meta property="og:image" content="https://maximusmaximus.github.io/sprayland-agent-kit/assets/rocket-ring-sheet.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="theme-color" content="#060911" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="sprayland-agent-kit home">
+        <img src="./favicon.svg" alt="" width="30" height="30" />
+        <span>sprayland-agent-kit</span>
+        <span class="brand-tag">MIT</span>
+      </a>
+
+      <nav class="nav-links" id="nav-links" aria-label="Primary navigation">
+        <a href="#imagination">What You Can Build</a>
+        <a href="#review-gate">Review Gate</a>
+        <a href="#studio">3D Studio</a>
+        <a href="#safety">Safety Guards</a>
+        <a href="#tools">Live Tools</a>
+        <a href="#quickstart">Quick Start</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-ghost btn-sm" href="https://spray.land" target="_blank" rel="noopener noreferrer">spray.land ↗</a>
+        <a class="btn btn-primary btn-sm" href="https://github.com/maximusmaximus/sprayland-agent-kit" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Toggle menu" aria-expanded="false">☰</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-top">
+          <div class="eyebrow">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>Auto-synced daily with live SPRAY.LAND MCP &amp; official Agent Skills</span>
+          </div>
+          <h1>Build real-world 3D worlds with an <span class="gradient-text">AI agent you actually trust.</span></h1>
+          <p class="hero-sub">
+            An open-source toolkit for scouting Virtual Lands, mixing <strong>14,793+ open 3D assets</strong> with precision CPU-native <code>.glb</code> sculptures, auditing UV &amp; orientation automatically, and approving every placement in Telegram before a single transaction fires.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#quickstart">Get Started in 5 Min</a>
+            <a class="btn btn-secondary" href="#review-gate">Try the Review Gate Demo</a>
+            <a class="btn btn-ghost" href="#tools">Explore <span data-stat="tools">60</span> Live MCP Tools</a>
+          </div>
+
+          <div class="stats-strip" aria-label="Toolkit highlights">
+            <div class="stat-card">
+              <span class="stat-value teal" data-stat="tools">60</span>
+              <span class="stat-label">Live MCP Tools</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-value indigo" data-stat="models">14,793+</span>
+              <span class="stat-label">Open 3D Models</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-value gold" data-stat="skills">5</span>
+              <span class="stat-label">SHA-256 Verified Skills</span>
+            </div>
+            <div class="stat-card">
+              <span class="stat-value">0</span>
+              <span class="stat-label">Unreviewed Uploads</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-showcase" aria-label="Real Three.js WebGL PBR render showcase">
+          <div class="showcase-bar">
+            <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+            <div class="showcase-tabs" role="tablist" aria-label="Select PBR render">
+              <button class="showcase-tab active" role="tab" aria-selected="true" data-slide="0" type="button">Rocket Fleet Sheet</button>
+              <button class="showcase-tab" role="tab" aria-selected="false" data-slide="1" type="button">ATLAS PIN 3-View</button>
+              <button class="showcase-tab" role="tab" aria-selected="false" data-slide="2" type="button">Golden Obelisk</button>
+              <button class="showcase-tab" role="tab" aria-selected="false" data-slide="3" type="button">Double-Sided Sign</button>
+            </div>
+            <span class="pill teal">Real WebGL PBR</span>
+          </div>
+          <div class="showcase-stage" id="hero-stage" role="button" tabindex="0" aria-label="Click to zoom current preview">
+            <img id="hero-img" src="./assets/rocket-ring-sheet.png" alt="Real Three.js WebGL PBR 4x2 contact sheet of 8 upright Y-up rockets generated by sprayland-agent-kit" />
+          </div>
+          <div class="showcase-caption">
+            <span id="hero-desc"><strong>4×2 Batch Contact Sheet</strong> — 8 distinct solid Y-up rockets rendered with 1:1 SPRAY.LAND lighting before a human clicks Review Each or Approve All.</span>
+            <div class="showcase-meta" id="hero-meta">
+              <span class="pill teal">CPU-Native</span>
+              <span class="pill indigo">48-Slice Audited</span>
+              <span class="pill gold">0 Floating Parts</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- IMAGINATION GALLERY -->
+    <section id="imagination" class="section-alt">
+      <div class="container">
+        <div class="section-head center">
+          <div class="section-kicker">Capture Your Imagination</div>
+          <h2>What can you build on real-world land?</h2>
+          <p>Turn plain-English ideas into walkable spatial AR installations. Copy any prompt below to spark a build — solo, with a community, or running 24/7 on a Raspberry Pi.</p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">🚀</div>
+            <h3>AR Sculpture Park &amp; Ring</h3>
+            <p>Generate a full circle of distinct retro rockets, totems, or geometric monoliths spaced evenly around a plaza, previewed together on zoomed 4×2 contact sheets.</p>
+            <div class="prompt-box">
+              <div class="prompt-quote">“Place a ring of 12 unique upright rockets around STARPORT PLAZA facing outward at a 17m radius. Show me contact sheets so I can approve all or review each one.”</div>
+              <div class="prompt-actions">
+                <span class="pill teal">Batch Craft</span>
+                <button class="copy-mini" data-copy="Place a ring of 12 unique upright rockets around STARPORT PLAZA facing outward at a 17m radius. Show me contact sheets so I can approve all or review each one." type="button">Copy prompt</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon gold" aria-hidden="true">💎</div>
+            <h3>Multi-Land Monument Diamond</h3>
+            <p>Coordinate an entire city block: tall procedural trees framing the outer ring, glowing crystals inside, a 4-sided bevelled golden obelisk in the center, and one-word names on every parcel.</p>
+            <div class="prompt-box">
+              <div class="prompt-quote">“Scout 20 lands in a diamond pattern downtown. Frame the outside with tall trees, put a faceted crystal on each inner land, and raise a golden stacked-text obelisk reading ‘SOLSTICE’ at center.”</div>
+              <div class="prompt-actions">
+                <span class="pill gold">Multi-Parcel</span>
+                <button class="copy-mini" data-copy="Scout 20 lands in a diamond pattern downtown. Frame the outside with tall trees, put a faceted crystal on each inner land, and raise a golden stacked-text obelisk reading 'SOLSTICE' at center." type="button">Copy prompt</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon indigo" aria-hidden="true">🖼️</div>
+            <h3>Pop-Up Gallery &amp; Billboards</h3>
+            <p>Turn any poster PNG/JPG into a crisp, framed, double-sided architectural sign with metallic posts, balanced matte contrast, and verified right-side-up UV text on both faces.</p>
+            <div class="prompt-box">
+              <div class="prompt-quote">“Turn our gallery poster into a double-sided matte 3D billboard with dark charcoal frames, show a 3-view PBR preview, and stage it facing the main crosswalk.”</div>
+              <div class="prompt-actions">
+                <span class="pill indigo">UV Audited</span>
+                <button class="copy-mini" data-copy="Turn our gallery poster into a double-sided matte 3D billboard with dark charcoal frames, show a 3-view PBR preview, and stage it facing the main crosswalk." type="button">Copy prompt</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">⏳</div>
+            <h3>72h Awakening &amp; IRL Art Quests</h3>
+            <p>Scout dormant parcels near cafés, campuses, or parks, track live 72-hour solidification countdowns automatically, and publish creative IRL Art Quests to lock in ownership.</p>
+            <div class="prompt-box">
+              <div class="prompt-quote">“Scout open Virtual Lands near Austin, TX with Google Maps links. Claim a park corner, launch a weekend neighborhood Art Quest, and alert me 12h before the timer closes.”</div>
+              <div class="prompt-actions">
+                <span class="pill teal">Scouting + Timers</span>
+                <button class="copy-mini" data-copy="Scout open Virtual Lands near Austin, TX with Google Maps links. Claim a park corner, launch a weekend neighborhood Art Quest, and alert me 12h before the timer closes." type="button">Copy prompt</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon indigo" aria-hidden="true">🗺️</div>
+            <h3>Playable AR Treasure Hunts</h3>
+            <p>Combine open-catalog landmarks from 6 libraries (<code>kenney</code>, <code>quaternius</code>, <code>nasa</code>, <code>khronos</code>, <code>pixels</code>, <code>xeroemoji</code>) with interactive spatial activities, triggers, and linked clues.</p>
+            <div class="prompt-box">
+              <div class="prompt-quote">“Mix library lanterns and vintage compass props across 4 connected lands to build a walkable evening scavenger hunt with waypoint triggers and a secret finish message.”</div>
+              <div class="prompt-actions">
+                <span class="pill indigo">Activities &amp; Links</span>
+                <button class="copy-mini" data-copy="Mix library lanterns and vintage compass props across 4 connected lands to build a walkable evening scavenger hunt with waypoint triggers and a secret finish message." type="button">Copy prompt</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon gold" aria-hidden="true">🏛️</div>
+            <h3>24/7 DAO Steward &amp; Curator</h3>
+            <p>Keep your district alive without wallet-spam alerts. Receive collapsed plain-English digests for pending proposals, governance votes, Land Chat updates, and artwork approvals.</p>
+            <div class="prompt-box">
+              <div class="prompt-quote">“Watch my active lands every 15 minutes. Group pending approvals into one clean plain-English summary with direct links, and draft thoughtful responses for new DAO proposals.”</div>
+              <div class="prompt-actions">
+                <span class="pill gold">Governance</span>
+                <button class="copy-mini" data-copy="Watch my active lands every 15 minutes. Group pending approvals into one clean plain-English summary with direct links, and draft thoughtful responses for new DAO proposals." type="button">Copy prompt</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- INTERACTIVE TELEGRAM REVIEW GATE SIMULATOR -->
+    <section id="review-gate">
+      <div class="container">
+        <div class="sim-layout">
+          <div>
+            <div class="section-kicker">Interactive Demo</div>
+            <h2 style="margin:0;font-family:var(--font-display);font-size:clamp(1.75rem,3.4vw,2.45rem);line-height:1.15;letter-spacing:-0.028em;">Nothing goes live without your tap.</h2>
+            <p style="margin:0.85rem 0 0;color:var(--text-muted);font-size:1.01rem;">
+              Try the actual Telegram approval UX right here. Every message stays strictly plain English — zero raw UUIDs, zero code dumps, zero duplicate request floods.
+            </p>
+
+            <ul class="sim-points">
+              <li>
+                <span class="sim-bullet" aria-hidden="true">🖼️</span>
+                <div>
+                  <strong>Review Each or Approve All</strong>
+                  Multi-model builds bundle into crisp zoomed 4×2 contact sheets. Inspect them one-by-one, skip outliers, or approve the whole set in a single tap.
+                </div>
+              </li>
+              <li>
+                <span class="sim-bullet" aria-hidden="true">📱</span>
+                <div>
+                  <strong>Clear Dual-Device Signing</strong>
+                  In owner/hybrid mode, your agent paces submissions safely and reminds you to confirm the transaction on SPRAY.LAND on your phone or browser — or publish immediately via your autonomous agent wallet.
+                </div>
+              </li>
+              <li>
+                <span class="sim-bullet" aria-hidden="true">🛑</span>
+                <div>
+                  <strong>Live Emergency Stop &amp; Process Lock</strong>
+                  Cancel any paced batch mid-flight with one button. A gateway-level inline UI lock prevents background scripts from ever spoofing human approvals.
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <div class="tg-phone" aria-label="Interactive Telegram Review Gate Simulator">
+            <div class="tg-topbar">
+              <div class="tg-bot-meta">
+                <div class="tg-avatar" aria-hidden="true">SL</div>
+                <div>
+                  <div class="tg-bot-name">SPRAY.LAND Agent</div>
+                  <div class="tg-bot-status">bot · interactive simulator</div>
+                </div>
+              </div>
+              <div class="tg-mode-switch" role="group" aria-label="Simulator preview mode">
+                <button class="tg-mode-btn active" id="sim-mode-batch" type="button">Batch (8)</button>
+                <button class="tg-mode-btn" id="sim-mode-single" type="button">Single (1)</button>
+              </div>
+            </div>
+
+            <div class="tg-body">
+              <div class="tg-bubble">
+                <img id="sim-img" src="./assets/rocket-ring-sheet.png" alt="Simulated Telegram preview image" />
+                <div class="tg-bubble-text" id="sim-text"></div>
+              </div>
+
+              <div class="tg-keyboard" id="sim-keyboard" aria-label="Telegram inline buttons"></div>
+
+              <div class="tg-log" id="sim-log" aria-live="polite">
+                <strong>Ready:</strong> Tap any button above to experience how <code>spray_batch.py</code> &amp; <code>sprayland-inline</code> guard every 3D placement.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL 3D STUDIO PBR GALLERY -->
+    <section id="studio" class="section-alt">
+      <div class="container">
+        <div class="section-head center">
+          <div class="section-kicker">Precision 3D Studio</div>
+          <h2>Real <code>.glb</code> renders — zero mockups.</h2>
+          <p>Every image below was built by <code>spray_mesh_craft.py</code> and rendered headless in Three.js WebGL with 1:1 SPRAY.LAND lighting. Click any card to inspect full resolution.</p>
+        </div>
+
+        <div class="grid-2">
+          <article class="gallery-card">
+            <div class="gallery-media" data-zoom="./assets/rocket-ring-sheet.png" data-caption="8-rocket labeled 4×2 PBR contact sheet generated on CPU for STARPORT PLAZA.">
+              <img src="./assets/rocket-ring-sheet.png" alt="4x2 contact sheet of 8 distinct solid Y-up rockets" loading="lazy" />
+              <span class="zoom-hint">Click to zoom</span>
+            </div>
+            <div class="gallery-body">
+              <h3>Zoomed 4×2 Batch Contact Sheet</h3>
+              <p>Renders up to 8 named models per card with clean dark studio backdrops so you can verify silhouettes, colors, grounding, and proportions in seconds on mobile.</p>
+              <div class="gallery-pills">
+                <span class="pill teal">8 Solid Y-Up Specs</span>
+                <span class="pill indigo">sRGB → Linear PBR</span>
+                <span class="pill">spray_batch.py</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="gallery-card">
+            <div class="gallery-media" data-zoom="./assets/rocket-hero.png" data-caption="ATLAS PIN — 3-view PBR preview card (front hero, reverse back, top footprint).">
+              <img src="./assets/rocket-hero.png" alt="3-view PBR render of ATLAS PIN rocket on STARPORT PLAZA" loading="lazy" />
+              <span class="zoom-hint">Click to zoom</span>
+            </div>
+            <div class="gallery-body">
+              <h3>ATLAS PIN — 3-View Rocket Inspection</h3>
+              <p>Tapered body, swept tail fins grounded at <code>Y = 0</code>, porthole ring with glass, and ogive nose cone. Built strictly with native <code>Y-up</code> primitives — zero detached parts.</p>
+              <div class="gallery-pills">
+                <span class="pill teal">Front / Back / Top</span>
+                <span class="pill gold">0 Floating Slices</span>
+                <span class="pill">CPU-Native</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="gallery-card">
+            <div class="gallery-media" data-zoom="./assets/obelisk-hero.png" data-caption="12m golden 4-sided stacked-text obelisk reading SPRAYLAND on CENTRAL PLAZA (41,994 tris, 797.7 KB).">
+              <img src="./assets/obelisk-hero.png" alt="3-view PBR render of 12m golden 4-sided stacked-text SPRAYLAND obelisk" loading="lazy" />
+              <span class="zoom-hint">Click to zoom</span>
+            </div>
+            <div class="gallery-body">
+              <h3>12m Golden Stacked-Text Obelisk</h3>
+              <p>Bevelled <code>.ttf</code> typography extruded along all four tapered faces with mirror-reflective gold lettering on brushed dark metallic pedestals — well under the 4 MB limit.</p>
+              <div class="gallery-pills">
+                <span class="pill gold">41,994 Tris</span>
+                <span class="pill teal">797.7 KB .glb</span>
+                <span class="pill indigo">4-Sided Extrusion</span>
+              </div>
+            </div>
+          </article>
+
+          <article class="gallery-card">
+            <div class="gallery-media" data-zoom="./assets/textured-sign.png" data-caption="Double-sided UV-audited matte poster billboard on SUNSET PLAZA (64 tris, 125.1 KB).">
+              <img src="./assets/textured-sign.png" alt="3-view PBR render of double-sided textured poster sign on SUNSET PLAZA" loading="lazy" />
+              <span class="zoom-hint">Click to zoom</span>
+            </div>
+            <div class="gallery-body">
+              <h3>Double-Sided UV-Audited Billboard</h3>
+              <p>Separate crisp front and back posters inset in a dark brushed steel frame on twin ground posts. Binary UV Jacobian audit guarantees text reads upright and unmirrored on both sides.</p>
+              <div class="gallery-pills">
+                <span class="pill teal">64 Tris · 125.1 KB</span>
+                <span class="pill indigo">Front + Back UV Check</span>
+                <span class="pill">Matte Balanced</span>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="sync-banner" style="margin-top:1.5rem;margin-bottom:0;">
+          <span><strong>Want AI image-to-3D meshes too?</strong> Pair any optional CUDA GPU machine running <code>studio/gpu_image_to_3d.py</code> (Hunyuan3D-2mini + PyMeshLab decimation &amp; cleanup). Every asset is strictly validated to <code>≤ 4 MB</code>, <code>≤ 150,000 tris</code>, and <code>≤ 8 materials</code>.</span>
+          <a class="btn btn-secondary btn-sm" href="https://github.com/maximusmaximus/sprayland-agent-kit/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Read Architecture →</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- SAFETY GUARDS & PIPELINE -->
+    <section id="safety">
+      <div class="container">
+        <div class="section-head center">
+          <div class="section-kicker">Battle-Tested Spatial Safety</div>
+          <h2>Five automatic guards between idea and upload.</h2>
+          <p>Built from real production debugging so your agent never posts upside-down posters, sideways Z-up parts, or six duplicate signature prompts.</p>
+        </div>
+
+        <div class="pipeline" aria-label="Asset build and approval pipeline">
+          <div class="pipe-step">
+            <span class="pipe-num">1</span>
+            <h4>Scout &amp; Source</h4>
+            <p>Pick parcel + choose library asset, existing model, or custom craft.</p>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">2</span>
+            <h4>Craft .glb</h4>
+            <p>CPU-native Y-up mesh builder or optional GPU studio.</p>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">3</span>
+            <h4>Binary Audit</h4>
+            <p>Check UVs, 48 vertical slices, bounds, tris &amp; file size.</p>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">4</span>
+            <h4>PBR Preview</h4>
+            <p>Render real Three.js 3-view card or 4×2 batch sheet.</p>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">5</span>
+            <h4>Human Gate</h4>
+            <p>Tap Review Each or Approve All inside Telegram.</p>
+          </div>
+          <div class="pipe-step">
+            <span class="pipe-num">6</span>
+            <h4>Safe Deploy</h4>
+            <p>Dedup check + paced signing or instant agent tx.</p>
+          </div>
+        </div>
+
+        <div class="guards-grid">
+          <div class="guard-card">
+            <span class="pill teal">Guard 01</span>
+            <h3>Binary UV Flip Auditor</h3>
+            <p><code>inspect_glb_orientation()</code> solves UV Jacobian derivatives on every textured face to block upside-down or mirrored signs before preview.</p>
+          </div>
+          <div class="guard-card indigo">
+            <span class="pill indigo">Guard 02</span>
+            <h3>48-Slice Floating-Part Check</h3>
+            <p>Slices each mesh vertically and rejects detached or floating gaps caused by mistaken <code>Z-up</code> cylinders, cones, or offset sub-meshes.</p>
+          </div>
+          <div class="guard-card gold">
+            <span class="pill gold">Guard 03</span>
+            <h3>Radian Rotation Normalization</h3>
+            <p>Normalizes <code>modelRotationY</code> from degrees to radians automatically and zeroes placement yaw when orientation is already baked.</p>
+          </div>
+          <div class="guard-card">
+            <span class="pill teal">Guard 04</span>
+            <h3>Duplicate Approval Blocker</h3>
+            <p>Checks active pending signatures on the target land before submitting so design revisions never flood your wallet queue.</p>
+          </div>
+          <div class="guard-card indigo">
+            <span class="pill indigo">Guard 05</span>
+            <h3>Gateway Inline UI Lock</h3>
+            <p>Requires a verified HMAC callback inside the live gateway process — standalone scripts cannot click approval buttons on your behalf.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIVE AUTO-SYNCED MCP TOOL EXPLORER -->
+    <section id="tools" class="section-alt">
+      <div class="container">
+        <div class="section-head center">
+          <div class="section-kicker">Always Up To Date</div>
+          <h2>Live SPRAY.LAND MCP Tool Explorer</h2>
+          <p>Hydrated directly from <code>docs/data/sprayland-catalog.json</code>, automatically refreshed every day from <code>spray.land/.well-known/mcp/server-card.json</code> via GitHub Actions.</p>
+        </div>
+
+        <div class="sync-banner" id="sync-banner">
+          <div>
+            <strong>Upstream synced:</strong>
+            Protocol <code id="meta-proto">2025-06-18</code> ·
+            Fingerprint <code id="meta-fp">fce5d0c982c83bf9</code> ·
+            Endpoint <code>https://api.spray.land/api/mcp</code>
+          </div>
+          <a href="https://github.com/maximusmaximus/sprayland-agent-kit/actions/workflows/sync-sprayland-upstream.yml" target="_blank" rel="noopener noreferrer">Daily sync workflow ↗</a>
+        </div>
+
+        <div class="explorer-controls">
+          <label class="search-wrap" for="tool-search">
+            <span aria-hidden="true">🔎</span>
+            <input id="tool-search" type="search" placeholder="Search 60 MCP tools by name, description, or parameter (e.g. claim, glb, dao, quest, parcelId)..." autocomplete="off" />
+            <span class="search-count" id="tool-count">Loading…</span>
+          </label>
+          <div class="filter-pills" id="category-pills" role="group" aria-label="Filter tools by category"></div>
+        </div>
+
+        <div class="tools-grid" id="tools-grid" aria-live="polite"></div>
+
+        <div class="tools-more" id="tools-more-wrap" style="display:none;">
+          <button class="btn btn-secondary" id="tools-more-btn" type="button">Show all matching tools</button>
+        </div>
+
+        <div class="skills-shelf">
+          <h3>Official SHA-256 Verified Agent Skills</h3>
+          <p>Fetched from <code>https://spray.land/.well-known/agent-skills/index.json</code> with cryptographic digest verification on every sync.</p>
+          <div class="skills-grid" id="skills-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- QUICK START & CONNECT -->
+    <section id="quickstart">
+      <div class="container">
+        <div class="section-head center">
+          <div class="section-kicker">Run It Anywhere</div>
+          <h2>Up and running in 5 minutes.</h2>
+          <p>Works on macOS, Linux, Windows, and Raspberry Pi (Python 3.11+). Zero OAuth app setup required.</p>
+        </div>
+
+        <div class="tabs-bar" role="tablist" aria-label="Setup guide tabs">
+          <button class="tab-btn active" role="tab" aria-selected="true" data-tab="cli" type="button">1. Local CLI (Zero OAuth)</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="pair" type="button">2. Pair Owner (GLP)</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="telegram" type="button">3. Telegram Bot (24/7)</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-tab="gpu" type="button">4. Optional GPU Studio</button>
+        </div>
+
+        <div class="tab-panel active" id="tab-cli" role="tabpanel">
+          <div class="code-card">
+            <div class="code-head">
+              <span>bash — Clone, install &amp; run your first spatial commands</span>
+              <button class="copy-mini" data-copy-target="code-cli" type="button">Copy</button>
+            </div>
+            <pre id="code-cli">git clone https://github.com/maximusmaximus/sprayland-agent-kit.git
+cd sprayland-agent-kit
+
+python3 -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+cp config/env.example .env
+
+# Run unit tests, secret scanner &amp; live catalog integrity checks
+python3 bin/run_local.py verify
+
+# Scout open Virtual Lands near any city or neighborhood
+python3 bin/run_local.py scout --place "Austin, TX"
+
+# Search 14,793+ open 3D .glb assets across 6 connected libraries
+python3 bin/run_local.py search-3d --query "lantern"
+
+# Craft a golden stacked-text obelisk offline (CPU-only, no API keys needed)
+python3 bin/run_local.py generate-3d --prompt "golden obelisk reading 'SPRAYLAND'" --parcel GLAND-DEMO0001 --offline</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-pair" role="tabpanel">
+          <div class="code-card">
+            <div class="code-head">
+              <span>bash — Link your personal SPRAY.LAND account via scoped GLP pairing code</span>
+              <button class="copy-mini" data-copy-target="code-pair" type="button">Copy</button>
+            </div>
+            <pre id="code-pair"># 1. Sign in at https://spray.land → open Pairing / MCP Agent → copy your GLP code
+# 2. Pair locally (stored strictly 0600 inside ~/.sprayland/, never committed to Git)
+python3 bin/spray_cli.py pair-owner --code GLP-XXXX-XXXX-XXXX-XXXX
+
+# 3. Verify both your autonomous EVM wallet and paired creator profile
+python3 bin/run_local.py status
+
+# 4. Sync the latest SHA-256 verified skills &amp; live MCP server card anytime
+python3 bin/run_local.py sync-skills
+
+# Tip: In Telegram, just paste your GLP-... code straight into your private bot chat!</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-telegram" role="tabpanel">
+          <div class="code-card">
+            <div class="code-head">
+              <span>bash — Full 24/7 Telegram bot + inline Review Gate (Linux / Raspberry Pi)</span>
+              <button class="copy-mini" data-copy-target="code-telegram" type="button">Copy</button>
+            </div>
+            <pre id="code-telegram"># Create a bot via @BotFather and grab your numeric user ID (e.g. via @userinfobot), then:
+bash bin/spray_agent_setup.sh --install \
+  --telegram-token "&lt;YOUR_BOTFATHER_TOKEN&gt;" \
+  --chat-id "&lt;YOUR_NUMERIC_TELEGRAM_ID&gt;" \
+  --venice-key "&lt;OPTIONAL_VENICE_API_KEY&gt;"
+
+# Stage a multi-model review batch with zoomed 4x2 PBR contact sheets
+python3 bin/spray_batch.py create \
+  --manifest items.json \
+  --title "Starport Rocket Ring" \
+  --parcel GLAND-DEMO0001 \
+  --send</pre>
+          </div>
+        </div>
+
+        <div class="tab-panel" id="tab-gpu" role="tabpanel">
+          <div class="code-card">
+            <div class="code-head">
+              <span>bash — Optional CUDA GPU image-to-3D &amp; headless Three.js WebGL renderer</span>
+              <button class="copy-mini" data-copy-target="code-gpu" type="button">Copy</button>
+            </div>
+            <pre id="code-gpu"># Install headless Three.js PBR preview dependencies
+cd studio
+npm install
+
+# Optional: install Python GPU studio requirements on a CUDA machine
+pip install -r requirements-studio.txt
+
+# Point your agent at your local or private-mesh studio server in .env:
+#   SPRAYLAND_STUDIO_URL=http://127.0.0.1:8866
+#   SPRAYLAND_STUDIO_HOME=~/.sprayland-studio
+
+# Render a 3-view PBR preview card of any local .glb file
+node studio/render_pbr_preview.mjs --input model.glb --output preview.png --title "My Model"</pre>
+          </div>
+        </div>
+
+        <div class="auth-compare">
+          <div class="auth-box">
+            <span class="pill teal">mode = agent</span>
+            <h3>Autonomous EVM Wallet</h3>
+            <p>On first run, <code>bin/spray_crypto.py</code> generates a pure-Python self-custody keypair (<code>secp256k1</code> + <code>Keccak-256</code>) and signs an EIP-191 challenge. Great for scouting, instant placements, and automated background tasks.</p>
+          </div>
+          <div class="auth-box">
+            <span class="pill gold">mode = owner / hybrid</span>
+            <h3>Paired Human Creator</h3>
+            <p>Link your own SPRAY.LAND lands with a revocable <code>GLP-...</code> code. Your agent stages previews and drafts; you approve in Telegram and confirm wallet transactions safely on your own device.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong style="color:var(--text);font-family:var(--font-display);">sprayland-agent-kit</strong> · Released under the <a href="https://github.com/maximusmaximus/sprayland-agent-kit/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>.
+        Built for the <a href="https://spray.land" target="_blank" rel="noopener noreferrer">SPRAY.LAND</a> spatial AR ecosystem.
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/maximusmaximus/sprayland-agent-kit" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/maximusmaximus/sprayland-agent-kit/blob/main/docs/TOOLS.md" target="_blank" rel="noopener noreferrer">TOOLS.md</a>
+        <a href="https://github.com/maximusmaximus/sprayland-agent-kit/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture</a>
+        <a href="https://github.com/maximusmaximus/sprayland-agent-kit/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+        <a href="https://github.com/maximusmaximus/sprayland-agent-kit/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a>
+        <a href="https://github.com/maximusmaximus/graffiland" target="_blank" rel="noopener noreferrer">Platform Repo</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- LIGHTBOX -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Full-resolution image preview">
+    <button class="lightbox-close" id="lightbox-close" type="button" aria-label="Close preview">×</button>
+    <div class="lightbox-inner">
+      <img id="lightbox-img" src="" alt="" />
+      <div class="lightbox-cap" id="lightbox-cap"></div>
+    </div>
+  </div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

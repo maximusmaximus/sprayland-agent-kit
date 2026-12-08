@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily check for latest SPRAY.LAND skills & tooling from spray.land and graffiland repo
+
+[Timer]
+OnCalendar=*-*-* 08:15:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
