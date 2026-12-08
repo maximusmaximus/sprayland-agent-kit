@@ -6,6 +6,6 @@
   "description": "Optional headless Three.js WebGL PBR multi-view renderer matching SPRAY.LAND lighting 1:1.",
   "dependencies": {
     "playwright-core": "^1.50.0",
-    "three": "^0.172.0"
+    "three": "^0.187.0"
   }
 }
