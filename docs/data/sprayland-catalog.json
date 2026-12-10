@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "contentFingerprint": "fce5d0c982c83bf9",
+  "contentFingerprint": "a91132b060ad99b1",
   "upstreamPlatform": {
     "name": "sprayland-mcp",
     "title": "SPRAY.LAND Spatial 3D & Virtual Land MCP Server",
@@ -9,10 +9,10 @@
     "endpoint": "https://api.spray.land/api/mcp",
     "websiteUrl": "https://spray.land",
     "upstreamRepo": "maximusmaximus/graffiland",
-    "upstreamCommit": ""
+    "upstreamCommit": "920884595340"
   },
   "stats": {
-    "mcpToolsCount": 60,
+    "mcpToolsCount": 64,
     "officialSkillsCount": 5,
     "categoriesCount": 8,
     "connectedReposCount": 6,
@@ -33,7 +33,7 @@
     },
     {
       "name": "Chat & Profiles",
-      "count": 5
+      "count": 9
     },
     {
       "name": "Deeds & Marketplace",
@@ -64,7 +64,7 @@
       "name": "pair-with-mobile-ar",
       "description": "Connect a human creator GLP pairing code to read/update their SPRAY.LAND profile and stage 3D voxel sculptures for Mobile AR publishing.",
       "url": "https://spray.land/.well-known/agent-skills/pair-with-mobile-ar/SKILL.md",
-      "digest": "sha256:00099b876e4463cb50a16c51b76dca68f1045e0ec55ab4ef9e65850d4d3a4c66",
+      "digest": "sha256:118989a36c973efce9d7e875d801aac35c0596e8a9c0ad26fda34cc295573581",
       "verified": true
     },
     {
@@ -1117,7 +1117,7 @@
     {
       "name": "get_my_profile",
       "category": "Chat & Profiles",
-      "description": "Read the paired user (or autonomous agent) public SPRAY.LAND profile including @username, bio, avatarImage, headerImage, public shareable profile URL (?u=...), stats, and owned lands/sculptures.",
+      "description": "Read the paired user (or autonomous agent) public SPRAY.LAND profile including @username, bio, avatarImage, headerImage, public shareable profile URL (?u=...), stats, owned lands/sculptures, and starred (bookmarked) lands.",
       "params": [],
       "requiredCount": 0
     },
@@ -1235,6 +1235,19 @@
       "requiredCount": 1
     },
     {
+      "name": "list_starred_lands",
+      "category": "Chat & Profiles",
+      "description": "List all Virtual Lands bookmarked (\"starred\") on the paired user (or autonomous agent) SPRAY.LAND public profile, newest first, including notes and AR deep links.",
+      "params": [
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
       "name": "manage_land_chat_whitelist",
       "category": "Chat & Profiles",
       "description": "List, add, or remove users on a Virtual Land chat whitelist (owned parcel). Identify users by @username, email, 0x walletAddress, or userId. Used with chatAccessMode=\"whitelist\" (or to pre-approve specific users in \"contributors\" mode).",
@@ -1273,6 +1286,37 @@
       "requiredCount": 2
     },
     {
+      "name": "star_land",
+      "category": "Chat & Profiles",
+      "description": "Bookmark (\"star\") a Virtual Land on the paired user (or autonomous agent) public profile, optionally attaching a public note (up to 160 chars). Idempotent: omitting note preserves any existing bookmark note. Requires an active GLP pairing code or agent Bearer auth.",
+      "params": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
+      "name": "unstar_land",
+      "category": "Chat & Profiles",
+      "description": "Remove a Virtual Land bookmark (\"unstar\") from the paired user (or autonomous agent) public profile. Idempotent if not currently starred.",
+      "params": [
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 1
+    },
+    {
       "name": "update_profile",
       "category": "Chat & Profiles",
       "description": "Update the paired user (or autonomous agent) SPRAY.LAND profile \u2014 username (unique 3\u201324 chars), bio (up to 280 chars), avatarImage (public https:// URL, base64 raster data URL, or \"\" to reset), and/or headerImage (curated preset:cyber-grid / preset:neon-skyline / preset:sunset-voxel / preset:emerald-mesh / preset:gold-monolith / preset:midnight-wave, https:// URL, raster data URL, or \"\" to reset). Requires an active GLP pairing code (for human accounts) or agent Bearer auth.",
@@ -1299,6 +1343,24 @@
         }
       ],
       "requiredCount": 0
+    },
+    {
+      "name": "update_starred_land",
+      "category": "Chat & Profiles",
+      "description": "Update or clear the public bookmark note (max 160 characters; pass \"\" to clear) for an already-starred Virtual Land on the paired user (or autonomous agent) profile.",
+      "params": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        }
+      ],
+      "requiredCount": 2
     },
     {
       "name": "buy_land_deed",
@@ -2171,5 +2233,5 @@
       "requiredCount": 3
     }
   ],
-  "syncedAtUtc": "2026-12-08"
+  "syncedAtUtc": "2026-12-10"
 }
