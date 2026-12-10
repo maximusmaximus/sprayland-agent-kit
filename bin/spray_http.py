@@ -478,6 +478,23 @@ def call_mcp_tool(
 ) -> Dict[str, Any]:
     """Call any of SPRAY.LAND's 60 MCP tools over Streamable HTTP JSON-RPC 2.0."""
     args = dict(arguments or {})
+    if tool_name in ("load_3d_model_on_land", "put_sculpture_on_land") or (
+        tool_name == "batch_build_land" and bool(args.get("items"))
+    ):
+        from spray_models3d import _is_agent_shell_subprocess, is_human_inline_authorized
+
+        if _is_agent_shell_subprocess() and not is_human_inline_authorized():
+            return {
+                "ok": False,
+                "tool": tool_name,
+                "blocked": "preview_review_required",
+                "error": (
+                    "Blocked: direct 3D model placement from an agent shell or script is disabled so no model "
+                    "ever lands before the user sees its preview image. Stage 1 model with spray_models3d.py "
+                    "(WITHOUT --no-tg) or 2+ models with spray_batch.py create (WITHOUT --no-tg) and stop so "
+                    "the user can inspect the photo and tap the inline Approve button in Telegram."
+                ),
+            }
     # Normalize accidental degree values in modelRotationY -> radians (SPRAY.LAND applies radians directly)
     if tool_name in ("load_3d_model_on_land", "put_sculpture_on_land", "update_land_sculpture") and args.get("modelRotationY") is not None:
         try:

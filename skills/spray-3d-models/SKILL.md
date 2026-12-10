@@ -23,12 +23,12 @@ Custom 3D generation (`generate-custom`) routes automatically without ever subst
 2. **24/7 Pi-Native Precision Fallback:** If GPU Studio Host is asleep, typography/ring/coin prompts still generate natively on Raspberry Pi via `spray_mesh_craft.py`.
 3. **Honest Failure Rule:** If GPU Studio Host is asleep and the user asks for an organic/freeform sculpture, fail honestly and offer to search the 6 connected repos (14,793+ models) instead of faking a placeholder shape.
 
-## Strict Visual Preview Rule (NON-NEGOTIABLE)
-Never call `load_3d_model_on_land` or `put_sculpture_on_land` directly. Always:
-1. Search (`search`) OR generate custom (`generate-custom`),
-2. Send the rendered 3-view PNG preview to Telegram (`preview-catalog` or `generate-custom`),
-3. Ask via `clarify` with inline buttons: **Approve & Place**, **Edit Scale/Rotation/Style**, **Swap/Regenerate**, or **Reject**,
-4. Execute `approve-place --draft <id> --confirm <spl1_...>` ONLY after explicit approval, and ALWAYS remind the user in plain English to **confirm the transaction on their other device** (phone or browser on SPRAY.LAND) so the model finishes placing live!
+## Strict Visual Preview Rule (NON-NEGOTIABLE — HARD-ENFORCED IN CODE)
+Never call `load_3d_model_on_land`, `put_sculpture_on_land`, `batch_build_land`, or `approve-place` from agent commands or scripts — they are hard-blocked outside live human Telegram button taps. Always:
+1. Search (`search`), generate custom (`generate-custom`), or craft & visually inspect your local `.glb` via `vision_analyze`,
+2. Send the rendered 3-view PNG preview photo to Telegram **WITHOUT `--no-tg`** (`preview-catalog`, `generate-custom`, `preview-glb`, or `preview-sign` for 1 model; `spray_batch.py create` for 2+ models across 1 or multiple lands using optional per-item `parcel_id` & `land_name`),
+3. Confirm the tool JSON returned `"telegram_sent": true` (and a numeric `message_id` / `sheet_message_ids`). If photo delivery failed, do **NOT** say `"preview above"` or ask the user to approve or place it — retry delivery first!
+4. **STOP immediately** once the preview photo + inline buttons are sent (`✅ Place as Me`, `⚡ Place Instantly`, `🔍 Review Each`, `✅ Approve All`, `❌ Reject`). Never place even a "first test copy" before the user reviews the image and taps a button! Always remind the user in plain English to **confirm queued owner transactions on their other device**.
 
 ## 2-Stage Studio Workflow (Always Ask -> Improve Idea & Rough Preview -> Polish 3D GLB)
 1. **Ask What to Put on Land + Theme + Description (`spray_director.py ask`):** Never silently pick a random repo model. Let the user give a specific idea OR a general vibe and fill in the rest.
@@ -56,10 +56,8 @@ Never call `load_3d_model_on_land` or `put_sculpture_on_land` directly. Always:
   `python3 ~/sprayland-agent-kit/bin/spray_models3d.py preview-sign --front "<front.png>" --parcel "<parcelId>" --title "<title>" --height 4.68 --width 3.66 --yaw 180 --offset "0,57.78,-0.13"`
 - Audit UV orientation & render real 3-view 3D preview of any local `.glb` file before placing:
   `python3 ~/sprayland-agent-kit/bin/spray_models3d.py preview-glb --glb "<model.glb>" --parcel "<parcelId>" --title "<title>" --yaw 0`
-- Stage a **multi-model batch** (2+ models) for mandatory user Telegram button review (**Review Each (1 by 1)** or **Approve All** — publishes ZERO models until the user taps a button!):
+- Stage a **multi-model or multi-land batch** (2+ models; items may include per-item `parcel_id` and `land_name`) for mandatory user Telegram button review (**Review Each (1 by 1)** or **Approve All** — sends preview sheet photos FIRST, aborts without posting buttons if upload fails, and publishes ZERO models until the user taps a button!):
   `python3 ~/sprayland-agent-kit/bin/spray_batch.py create --manifest "<items.json>" --parcel "<parcelId>" --land-name "<Land Name>" --title "<Batch Title>"`
-- Approve & place previewed model:
-  `python3 ~/sprayland-agent-kit/bin/spray_models3d.py approve-place --draft "<draft_id>" --confirm "<spl1_token>" --card`
 - Reject & discard preview:
   `python3 ~/sprayland-agent-kit/bin/spray_models3d.py reject --draft "<draft_id>"`
 

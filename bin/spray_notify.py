@@ -13,15 +13,20 @@ Handles:
 from __future__ import annotations
 
 import argparse
+import hashlib
+import http.client
 import json
 import mimetypes
 import os
 import secrets
+import socket
+import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from spray_crypto import redact_secrets
 
@@ -201,24 +206,150 @@ def build_inline_keyboard(rows: List[List[Dict[str, str]]]) -> Optional[Dict[str
     return {"inline_keyboard": clean_rows} if clean_rows else None
 
 
-def _tg_api_json(token: str, method: str, payload: Dict[str, Any], timeout: float = 20.0) -> Dict[str, Any]:
+_TG_API_HOST = "api.telegram.org"
+
+
+class _PinnedIPv4HTTPSConnection(http.client.HTTPSConnection):
+    """Connect to a resolved IPv4 literal while preserving full TLS SNI + cert verification."""
+
+    def __init__(
+        self,
+        ip: str,
+        server_hostname: str,
+        *,
+        port: int = 443,
+        timeout: float = 25.0,
+        context: Optional[ssl.SSLContext] = None,
+    ) -> None:
+        super().__init__(ip, port=port, timeout=timeout, context=context or ssl.create_default_context())
+        self._ip = ip
+        self._server_hostname = server_hostname
+
+    def connect(self) -> None:
+        raw = socket.create_connection((self._ip, self.port), self.timeout)
+        self.sock = self._context.wrap_socket(raw, server_hostname=self._server_hostname)
+
+
+def _resolve_ipv4_hosts(hostname: str) -> List[str]:
+    try:
+        infos = socket.getaddrinfo(hostname, 443, socket.AF_INET, socket.SOCK_STREAM)
+    except OSError:
+        return []
+    out: List[str] = []
+    for info in infos:
+        ip = str(info[4][0])
+        if ip and ip not in out:
+            out.append(ip)
+    return out
+
+
+def _tg_post_raw(
+    token: str,
+    method: str,
+    body_bytes: bytes,
+    content_type: str,
+    *,
+    timeout: float = 25.0,
+) -> Dict[str, Any]:
+    """POST to Telegram Bot API with verified-TLS IPv4 failover when dual-stack/IPv6 stalls."""
     if not token:
         return {"ok": False, "error": "TELEGRAM_BOT_TOKEN not configured."}
-    url = f"https://api.telegram.org/bot{token}/{method}"
+    path = f"/bot{token}/{method}"
+    url = f"https://{_TG_API_HOST}{path}"
     req = urllib.request.Request(
         url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
+        data=body_bytes,
+        headers={"Content-Type": content_type},
         method="POST",
     )
+    first_timeout = min(timeout, 15.0)
+    last_err: Dict[str, Any] = {"ok": False, "error": f"Telegram {method} failed."}
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=first_timeout) as resp:
             return json.loads(resp.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as e:
         raw = e.read().decode("utf-8", errors="replace")
         return {"ok": False, "http_status": e.code, "error": redact_secrets(raw[:300])}
     except Exception as e:
-        return {"ok": False, "error": redact_secrets(str(e))}
+        last_err = {"ok": False, "error": redact_secrets(str(e))}
+
+    # Dual-stack/IPv6 hiccup fallback: retry over resolved IPv4 addresses with strict cert verification.
+    ctx = ssl.create_default_context()
+    ipv4s = _resolve_ipv4_hosts(_TG_API_HOST)
+    for ip in ipv4s[:2]:
+        conn: Optional[_PinnedIPv4HTTPSConnection] = None
+        try:
+            conn = _PinnedIPv4HTTPSConnection(ip, _TG_API_HOST, timeout=timeout, context=ctx)
+            conn.request(
+                "POST",
+                path,
+                body=body_bytes,
+                headers={
+                    "Host": _TG_API_HOST,
+                    "Content-Type": content_type,
+                    "Content-Length": str(len(body_bytes)),
+                    "Connection": "close",
+                },
+            )
+            resp = conn.getresponse()
+            raw = resp.read().decode("utf-8", errors="replace")
+            if resp.status >= 400:
+                return {"ok": False, "http_status": resp.status, "error": redact_secrets(raw[:300])}
+            return json.loads(raw)
+        except Exception as e:
+            last_err = {"ok": False, "error": redact_secrets(str(e))}
+            time.sleep(0.8)
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    return last_err
+
+
+def _tg_photo_delivered(res: Any) -> Tuple[bool, Optional[int]]:
+    """Verify Telegram sendPhoto succeeded (requiring result.message_id whenever a result dict is present)."""
+    if not isinstance(res, dict) or not res.get("ok"):
+        return False, None
+    result = res.get("result")
+    if isinstance(result, dict):
+        mid = result.get("message_id")
+        if isinstance(mid, int) and mid > 0:
+            return True, mid
+        return False, None
+    return True, None
+
+
+def _record_photo_receipt(photo_path: Path, photo_bytes: bytes, chat_id: str, message_id: Optional[int]) -> None:
+    """Best-effort append-only delivery log (capped at 100 entries) proving photo arrival order."""
+    try:
+        base = Path(os.environ.get("SPRAYLAND_STATE_DIR", str(Path.home() / ".sprayland"))).expanduser()
+        if not base.exists():
+            return
+        ledger = base / "photo_receipts.jsonl"
+        entry = json.dumps({
+            "ts": int(time.time()),
+            "message_id": message_id,
+            "chat_id": str(chat_id),
+            "file": photo_path.name,
+            "sha256": hashlib.sha256(photo_bytes).hexdigest()[:16],
+        })
+        lines: List[str] = []
+        if ledger.exists():
+            lines = [ln for ln in ledger.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()][-99:]
+        lines.append(entry)
+        ledger.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        try:
+            os.chmod(ledger, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        pass
+
+
+def _tg_api_json(token: str, method: str, payload: Dict[str, Any], timeout: float = 20.0) -> Dict[str, Any]:
+    return _tg_post_raw(token, method, json.dumps(payload).encode("utf-8"), "application/json", timeout=timeout)
 
 
 def send_telegram(
@@ -296,33 +427,79 @@ def send_photo(
         body.extend(v.encode("utf-8"))
         body.extend(b"\r\n")
 
+    photo_bytes = p.read_bytes()
     mime = mimetypes.guess_type(p.name)[0] or "image/png"
     body.extend(f"--{boundary}\r\n".encode("utf-8"))
     body.extend(f'Content-Disposition: form-data; name="photo"; filename="{p.name}"\r\n'.encode("utf-8"))
     body.extend(f"Content-Type: {mime}\r\n\r\n".encode("utf-8"))
-    body.extend(p.read_bytes())
+    body.extend(photo_bytes)
     body.extend(f"\r\n--{boundary}--\r\n".encode("utf-8"))
 
-    req = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendPhoto",
-        data=bytes(body),
-        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
-        method="POST",
+    res = _tg_post_raw(
+        token,
+        "sendPhoto",
+        bytes(body),
+        f"multipart/form-data; boundary={boundary}",
+        timeout=35.0,
     )
-    last_err: Dict[str, Any] = {"ok": False, "error": "Photo upload failed."}
-    for attempt in range(2):
-        try:
-            with urllib.request.urlopen(req, timeout=35.0) as resp:
-                return json.loads(resp.read().decode("utf-8", errors="replace"))
-        except urllib.error.HTTPError as e:
-            raw = e.read().decode("utf-8", errors="replace")
-            return {"ok": False, "http_status": e.code, "error": redact_secrets(raw[:300])}
-        except Exception as e:
-            last_err = {"ok": False, "error": redact_secrets(str(e))}
-            if attempt == 0:
-                import time as _time
-                _time.sleep(1.5)
-    return last_err
+    delivered, mid = _tg_photo_delivered(res)
+    if delivered:
+        _record_photo_receipt(p, photo_bytes, cid, mid)
+    return res
+
+
+def send_photo_then_message(
+    photos: Sequence[Tuple[str | Path, str]],
+    text: str,
+    *,
+    chat_id: Optional[str] = None,
+    preset: Optional[str] = None,
+    url_buttons: Optional[List[Tuple[str, str]]] = None,
+    inline_rows: Optional[List[List[Dict[str, str]]]] = None,
+    disable_preview: bool = True,
+) -> Dict[str, Any]:
+    """
+    Deliver every preview photo to Telegram BEFORE sending the follow-up message/buttons.
+    Hard-aborts (does NOT send text or buttons) if any photo upload fails so users never
+    receive a prompt referencing an image that never arrived above it.
+    """
+    if not photos:
+        return {"ok": False, "photos_sent": 0, "photos_total": 0, "error": "No preview photos provided."}
+    photo_message_ids: List[Optional[int]] = []
+    for idx, (photo_path, caption) in enumerate(photos):
+        pr = send_photo(photo_path, caption=caption, chat_id=chat_id)
+        delivered, mid = _tg_photo_delivered(pr)
+        if not delivered:
+            err = (pr.get("error") if isinstance(pr, dict) else None) or "Telegram sendPhoto failed"
+            return {
+                "ok": False,
+                "photos_sent": len(photo_message_ids),
+                "photos_total": len(photos),
+                "photo_message_ids": photo_message_ids,
+                "message_sent": False,
+                "error": f"Preview photo {idx + 1} of {len(photos)} failed to deliver ({err}). Follow-up message was NOT sent.",
+            }
+        photo_message_ids.append(mid)
+
+    msg_res = send_telegram(
+        text,
+        chat_id=chat_id,
+        preset=preset,
+        url_buttons=url_buttons,
+        inline_rows=inline_rows,
+        disable_preview=disable_preview,
+    )
+    msg_ok = bool(isinstance(msg_res, dict) and msg_res.get("ok"))
+    msg_id = (msg_res.get("result") or {}).get("message_id") if isinstance(msg_res, dict) else None
+    return {
+        "ok": msg_ok,
+        "photos_sent": len(photo_message_ids),
+        "photos_total": len(photos),
+        "photo_message_ids": photo_message_ids,
+        "message_sent": msg_ok,
+        "message_id": msg_id,
+        "error": None if msg_ok else ((msg_res.get("error") if isinstance(msg_res, dict) else None) or "sendMessage failed"),
+    }
 
 
 def pairing_instructions_text() -> str:

@@ -262,6 +262,23 @@ def cmd_mcp_call(
     except Exception as e:
         return {"ok": False, "error": f"Invalid --args-json: {e}"}
 
+    if tool_name in ("load_3d_model_on_land", "put_sculpture_on_land") or (
+        tool_name == "batch_build_land" and bool(parsed_args.get("items"))
+    ):
+        from spray_models3d import is_human_inline_authorized, is_telegram_preview_gated
+
+        if is_telegram_preview_gated(None) and not is_human_inline_authorized():
+            return {
+                "ok": False,
+                "tool": tool_name,
+                "blocked": "preview_review_required",
+                "error": (
+                    "Blocked: direct 3D model placement via mcp-call is disabled when Telegram visual review is active. "
+                    "Send the preview photo first using spray_models3d.py (WITHOUT --no-tg) or spray_batch.py create "
+                    "(WITHOUT --no-tg), confirm telegram_sent=true, and let the user tap Approve beneath the photo."
+                ),
+            }
+
     if tool_name in GATED_DESTRUCTIVE_TOOLS:
         target = str(parsed_args.get("parcelId") or parsed_args.get("sculptureId") or parsed_args.get("listingId") or tool_name)
         if dry_run or not confirm_token:

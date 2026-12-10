@@ -2,6 +2,16 @@
 
 All notable changes to `sprayland-agent-kit` are documented here.
 
+## [1.0.1] - 2026-12-09
+
+### Security & Reliability
+- **Mandatory Telegram Preview Delivery Receipts (`spray_models3d.py`, `spray_director.py`):** Persist `preview_delivered`, `preview_tg_message_id`, `preview_sent_at`, and `preview_tg_error` on every staged draft and rough concept; fail loudly (`ok: false`) if `sendPhoto` fails when `send_tg=True`.
+- **Hard Self-Placement & Bypass Lock (`spray_models3d.py`, `spray_http.py`, `spray_cli.py`):** Detect Hermes kernel/RPC subprocess markers (`HERMES_KERNEL_*`, `HERMES_RPC_*`) and `sys.modules.get("gateway.run") is not None`; enforce Telegram visual preview gating on the live default state directory whenever `TELEGRAM_BOT_TOKEN` is configured; block unpreviewed `approve-place`, agent self-approval, and direct `load_3d_model_on_land` / `put_sculpture_on_land` / non-empty `batch_build_land` calls outside live human Telegram button taps.
+- **CLI Token Redaction:** Strip raw `confirm_token` strings from CLI stdout JSON (`confirm_token_redacted: true`) and `pending --card` output whenever Telegram button gating is active.
+- **Ordered Batch Previews & Multi-Land Support (`spray_batch.py`):** Abort `create_review_batch()` without sending Review/Approve buttons if any contact-sheet photo fails to upload; stamp delivery receipts onto child drafts; support optional per-item `parcel_id` and `land_name` for multi-land rollouts inside a single review batch.
+- **Verified-TLS IPv4 Failover & Ordered Delivery (`spray_notify.py`):** Fall back to resolved IPv4 addresses with full TLS SNI and hostname certificate validation if dual-stack `api.telegram.org` stalls; record compact photo delivery receipts in `~/.sprayland/photo_receipts.jsonl`; add `send_photo_then_message()`.
+- **Regression Coverage:** Added `tests/test_preview_before_place_gate.py` (49/49 passing tests).
+
 ## [1.0.0] - 2026-12-08
 
 ### Added

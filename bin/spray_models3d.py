@@ -34,7 +34,7 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 from spray_confirm import PREVIEW_TOKEN_TTL_S, get_state_dir, mint_token, verify_and_consume
 from spray_glb_gen import build_glb_from_blueprint, fallback_blueprint_for_prompt
 from spray_http import call_mcp_tool, http_download_bytes, http_request_json, parcel_web_url
-from spray_notify import load_profile_env, send_photo, send_telegram
+from spray_notify import _tg_photo_delivered, load_profile_env, send_photo, send_telegram
 from spray_preview import (
     parse_glb_triangles,
     render_fallback_card_png,
@@ -56,21 +56,131 @@ _INLINE_GATE_SECRET: Optional[str] = None
 _INLINE_TLS = threading.local()
 
 
+_AGENT_KERNEL_ENV_KEYS = (
+    "HERMES_KERNEL_DIR",
+    "HERMES_KERNEL_SENTINEL",
+    "HERMES_KERNEL_PARENT_DEATH_FD",
+    "HERMES_KERNEL_SPILL_DIR",
+    "HERMES_RPC_SOCKET",
+    "HERMES_RPC_TOKEN",
+)
+
+
 def _is_agent_shell_subprocess() -> bool:
     """
     Detect ad-hoc bash/Python scripts launched by the LLM agent (outside the live Telegram gateway).
     Inside the live gateway daemon `gateway.run` is imported in-process (even if the process sets
     HERMES_AGENT in os.environ for telemetry); standalone `terminal` scripts and `execute_code`
-    kernels never have `gateway.run` loaded (and kernels set `HERMES_KERNEL_DIR`).
+    kernels never have `gateway.run` loaded (and kernels set `HERMES_KERNEL_*` / `HERMES_RPC_*`).
     """
-    if bool(os.environ.get("HERMES_KERNEL_DIR", "").strip()):
+    if any(bool(os.environ.get(k, "").strip()) for k in _AGENT_KERNEL_ENV_KEYS):
         return True
-    if "gateway.run" in sys.modules:
+    if sys.modules.get("gateway.run") is not None:
         return False
     return (
         os.environ.get("HERMES_AGENT", "").strip().lower() == "true"
         or os.environ.get("AI_AGENT", "").strip().lower() == "hermes-agent"
     )
+
+
+def is_telegram_preview_gated(state_dir: Optional[Path] = None) -> bool:
+    """
+    True whenever 3D model placements must pass the visual Telegram preview gate:
+    1) Inside any Hermes agent `terminal` or `execute_code` subprocess (regardless of state_dir), OR
+    2) Against the live default state directory on a host configured with TELEGRAM_BOT_TOKEN
+       (defends even against `env -i` stripping HERMES_* markers).
+    Isolated temp `state_dir` calls outside an agent shell remain ungated for offline unit tests.
+    """
+    if _is_agent_shell_subprocess():
+        return True
+    try:
+        if get_state_dir(state_dir).resolve() == get_state_dir(None).resolve():
+            env = load_profile_env()
+            if (env.get("TELEGRAM_BOT_TOKEN") or "").strip():
+                return True
+    except Exception:
+        pass
+    return False
+
+
+def _deliver_preview_photo(
+    draft: Dict[str, Any],
+    preview_png: Path,
+    caption: str,
+    parcel_id: str,
+    *,
+    send_tg: bool,
+    state_dir: Optional[Path],
+) -> Dict[str, Any]:
+    """Send the rendered 3D preview photo to Telegram with inline buttons and persist the delivery receipt."""
+    if not send_tg:
+        draft["preview_delivered"] = False
+        draft["preview_tg_message_id"] = None
+        draft["preview_sent_at"] = None
+        draft["preview_tg_error"] = "suppressed (--no-tg)"
+        _save_draft(draft, state_dir)
+        return {
+            "ok": True,
+            "telegram_sent": False,
+            "preview_delivered": False,
+            "preview_tg_message_id": None,
+            "warning": (
+                "Preview image was NOT sent to Telegram (--no-tg). Do NOT claim a preview is above, "
+                "do NOT ask the user to approve or place it, and placement stays blocked until you "
+                "re-run without --no-tg and confirm telegram_sent=true."
+            ),
+            "next_step": "Preview rendered locally only — re-run without --no-tg to send the image to Telegram before asking the user.",
+        }
+
+    inline_rows = build_preview_inline_rows(draft["draft_id"], parcel_id)
+    tg_res = send_photo(preview_png, caption=caption, inline_rows=inline_rows)
+    delivered, msg_id = _tg_photo_delivered(tg_res)
+    err = None if delivered else str((tg_res.get("error") if isinstance(tg_res, dict) else None) or "Telegram sendPhoto failed")
+    draft["preview_delivered"] = delivered
+    draft["preview_tg_message_id"] = msg_id
+    draft["preview_sent_at"] = int(time.time()) if delivered else None
+    draft["preview_tg_error"] = err
+    _save_draft(draft, state_dir)
+
+    if not delivered:
+        return {
+            "ok": False,
+            "telegram_sent": False,
+            "preview_delivered": False,
+            "preview_tg_message_id": None,
+            "telegram_error": err,
+            "error": (
+                f"Preview rendered locally, but Telegram photo delivery failed ({err}). "
+                "Do NOT claim a preview is above or ask the user to place this model until the photo sends successfully."
+            ),
+        }
+
+    return {
+        "ok": True,
+        "telegram_sent": True,
+        "preview_delivered": True,
+        "preview_tg_message_id": msg_id,
+        "next_step": (
+            "Preview photo delivered to Telegram WITH inline Approve/Reject buttons attached. "
+            "STOP here — do NOT call approve-place, do NOT place a test copy, and wait for the user to inspect the image and tap a button."
+        ),
+    }
+
+
+def _sanitize_cli_output(obj: Any) -> Any:
+    """Strip raw confirm_token secrets from CLI stdout when Telegram button gating is active."""
+    if isinstance(obj, dict):
+        out: Dict[str, Any] = {}
+        for k, v in obj.items():
+            if k == "confirm_token":
+                out["confirm_token_redacted"] = True
+                out["awaiting_human_button"] = True
+            else:
+                out[k] = _sanitize_cli_output(v)
+        return out
+    if isinstance(obj, list):
+        return [_sanitize_cli_output(x) for x in obj]
+    return obj
 
 
 def register_inline_ui_gate(telegram_app: Any) -> str:
@@ -482,12 +592,8 @@ def stage_catalog_preview(
         f"• Size: {dim_txt} · Scale: {effective_scale:g}x\n"
         "Tap ✅ Place as Me (confirm on SPRAY.LAND), ⚡ Place Instantly (no signature), or ❌ Reject."
     )
-    tg_res = None
-    if send_tg:
-        inline_rows = build_preview_inline_rows(draft_id, parcel_id)
-        tg_res = send_photo(preview_png, caption=caption, inline_rows=inline_rows)
-
-    return {"ok": True, "draft": draft, "caption": caption, "telegram_sent": bool(tg_res and tg_res.get("ok"))}
+    delivery = _deliver_preview_photo(draft, preview_png, caption, parcel_id, send_tg=send_tg, state_dir=state_dir)
+    return {**delivery, "draft": draft, "caption": caption}
 
 
 def stage_custom_generated_preview(
@@ -696,12 +802,8 @@ def stage_custom_generated_preview(
         + f"• Size: {dims[0]:.2f}×{dims[1]:.2f}×{dims[2]:.2f}m\n"
         + "Tap ✅ Place as Me (confirm on SPRAY.LAND), ⚡ Place Instantly (no signature), or ❌ Reject."
     )
-    tg_res = None
-    if send_tg:
-        inline_rows = build_preview_inline_rows(draft_id, parcel_id)
-        tg_res = send_photo(preview_png, caption=caption, inline_rows=inline_rows)
-
-    return {"ok": True, "draft": draft, "caption": caption, "telegram_sent": bool(tg_res and tg_res.get("ok"))}
+    delivery = _deliver_preview_photo(draft, preview_png, caption, parcel_id, send_tg=send_tg, state_dir=state_dir)
+    return {**delivery, "draft": draft, "caption": caption}
 
 
 def stage_local_glb_preview(
@@ -851,18 +953,8 @@ def stage_local_glb_preview(
         + f"• Size: {dims[0]:.2f}×{dims[1]:.2f}×{dims[2]:.2f}m\n"
         + "Tap ✅ Place as Me (confirm on SPRAY.LAND), ⚡ Place Instantly (no signature), or ❌ Reject."
     )
-    tg_res = None
-    if send_tg:
-        inline_rows = build_preview_inline_rows(draft_id, parcel_id)
-        tg_res = send_photo(preview_png, caption=caption, inline_rows=inline_rows)
-
-    return {
-        "ok": True,
-        "draft": draft,
-        "orientation_audit": orient_audit,
-        "caption": caption,
-        "telegram_sent": bool(tg_res and tg_res.get("ok")),
-    }
+    delivery = _deliver_preview_photo(draft, preview_png, caption, parcel_id, send_tg=send_tg, state_dir=state_dir)
+    return {**delivery, "draft": draft, "orientation_audit": orient_audit, "caption": caption}
 
 
 def stage_textured_sign_preview(
@@ -1137,6 +1229,7 @@ def approve_and_place_draft(
 ) -> Dict[str, Any]:
     """Verify & consume spl1_... approval token and place the previewed 3D model onto the Land."""
     human_btn = is_human_inline_authorized()
+    tg_gated = is_telegram_preview_gated(state_dir)
     if (allow_inline_refresh or force_resubmit) and not human_btn:
         return {
             "ok": False,
@@ -1149,6 +1242,34 @@ def approve_and_place_draft(
     draft = load_draft(draft_id, state_dir)
     if not draft:
         return {"ok": False, "error": "That 3D preview is no longer available. Please generate a fresh preview."}
+
+    if tg_gated and draft.get("preview_delivered") is False:
+        return {
+            "ok": False,
+            "error": (
+                "Blocked: no 3D preview image has been delivered to Telegram for this draft yet. "
+                "Run preview-glb / preview-sign / preview-catalog WITHOUT --no-tg (confirming telegram_sent=true) "
+                "so the user can inspect the image BEFORE placing or being asked to place it."
+            ),
+        }
+
+    if tg_gated and not human_btn:
+        if not draft.get("preview_delivered"):
+            return {
+                "ok": False,
+                "error": (
+                    "Blocked: no verified Telegram preview photo receipt exists for this draft. "
+                    "Send the preview photo WITHOUT --no-tg first and let the user review it before placement."
+                ),
+            }
+        return {
+            "ok": False,
+            "error": (
+                "Blocked: 3D models cannot be placed automatically from an agent script or shell command. "
+                "STOP after sending the preview photo to Telegram and wait for the user to inspect the image "
+                "and tap the inline Approve / Place button (or Review Each / Approve All for batches)."
+            ),
+        }
 
     if draft.get("batch_id") and not human_btn:
         return {
@@ -1414,6 +1535,10 @@ def main() -> int:
             print(json.dumps({"ok": True, "repos": [{"id": s, "name": n, "repo": r} for s, n, r in CONNECTED_REPOS]}, indent=2))
         return 0
 
+    def _dump_cli(payload: Dict[str, Any]) -> None:
+        out = _sanitize_cli_output(payload) if is_telegram_preview_gated(None) else payload
+        print(json.dumps(out, indent=2))
+
     if args.cmd == "preview-catalog":
         off = [float(x) for x in args.offset.split(",")[:3]]
         res = stage_catalog_preview(
@@ -1426,7 +1551,7 @@ def main() -> int:
             offset=off,
             send_tg=not args.no_tg,
         )
-        print(json.dumps(res, indent=2))
+        _dump_cli(res)
         return 0 if res.get("ok") else 2
 
     if args.cmd == "generate-custom":
@@ -1443,7 +1568,7 @@ def main() -> int:
             offline=args.offline,
             send_tg=not args.no_tg,
         )
-        print(json.dumps(res, indent=2))
+        _dump_cli(res)
         return 0 if res.get("ok") else 2
 
     if args.cmd == "preview-glb":
@@ -1458,7 +1583,7 @@ def main() -> int:
             offset=off,
             send_tg=not args.no_tg,
         )
-        print(json.dumps(res, indent=2))
+        _dump_cli(res)
         return 0 if res.get("ok") else 2
 
     if args.cmd == "preview-sign":
@@ -1479,7 +1604,7 @@ def main() -> int:
             offset=off,
             send_tg=not args.no_tg,
         )
-        print(json.dumps(res, indent=2))
+        _dump_cli(res)
         return 0 if res.get("ok") else 2
 
     if args.cmd == "approve-place":
@@ -1505,13 +1630,12 @@ def main() -> int:
             else:
                 lines = [f"🖼️ Pending 3D Previews Awaiting Approval ({len(drafts)}):"]
                 for d in drafts[:6]:
-                    lines.append(
-                        f"• `{d['draft_id']}` — {d['place_params']['title']} -> {d['parcel_id']}\n"
-                        f"  Token: `{d['confirm_token']}`"
-                    )
+                    sent_tag = "✅ preview sent" if d.get("preview_delivered") else "⏳ preview not sent"
+                    lines.append(f"• {d['place_params']['title']} ({sent_tag})")
+                lines.append("\nTap the inline Approve or Reject button directly under each preview photo.")
                 print("\n".join(lines))
         else:
-            print(json.dumps({"ok": True, "pending": drafts}, indent=2))
+            _dump_cli({"ok": True, "pending": drafts})
         return 0
     return 0
 

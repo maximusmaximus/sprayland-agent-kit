@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sprayland-agent-kit"
-version = "1.0.0"
+version = "1.0.1"
 description = "Open-source autonomous & human-paired AI agent toolkit for SPRAY.LAND spatial AR virtual lands, precision 3D .glb generation, visual review gates, and 60+ MCP tools."
 readme = "README.md"
 license = { file = "LICENSE" }

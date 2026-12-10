@@ -38,9 +38,10 @@ from spray_models3d import (
     approve_and_place_draft,
     call_studio_render_preview,
     is_human_inline_authorized,
+    is_telegram_preview_gated,
     load_draft,
 )
-from spray_notify import send_photo, send_telegram
+from spray_notify import _tg_photo_delivered, send_photo, send_telegram
 from spray_preview import parse_glb_triangles, render_preview_png
 from spray_validate import inspect_glb_orientation, sanitize_description, sanitize_title
 
@@ -264,9 +265,11 @@ def create_review_batch(
             })
             continue
 
+        item_pid = str(raw.get("parcel_id") or raw.get("parcelId") or parcel_id).strip().upper()
+        item_land = str(raw.get("land_name") or raw.get("landName") or (land_name if item_pid == parcel_id.strip().upper() else item_pid)).strip()
         title = sanitize_title(str(raw.get("title") or f"Model {idx + 1}"), fallback=f"Model {idx + 1}")
         desc = sanitize_description(
-            str(raw.get("description") or f"Custom 3D model {title} crafted for {land_name or 'this land'}."),
+            str(raw.get("description") or f"Custom 3D model {title} crafted for {item_land or 'this land'}."),
             fallback="Custom 3D model crafted for AR display.",
         )
         scale = max(0.05, float(raw.get("scale", 1.0)))
@@ -297,7 +300,7 @@ def create_review_batch(
                     glb_bytes,
                     title=title,
                     source=engine_lbl,
-                    parcel_id=land_name or parcel_id,
+                    parcel_id=item_land or item_pid,
                     scale=1.0,
                 )
                 if pbr and pbr.get("ok") and pbr.get("preview_png_bytes"):
@@ -314,7 +317,7 @@ def create_review_batch(
                     dst_png,
                     title=title,
                     source_badge=f"Custom 3D ({engine_lbl})",
-                    parcel_id=land_name or parcel_id,
+                    parcel_id=item_land or item_pid,
                     scale=scale,
                 )
                 preview_engine = "software_specular"
@@ -334,7 +337,7 @@ def create_review_batch(
             "scale": scale,
         }
         place_params = {
-            "parcelId": parcel_id,
+            "parcelId": item_pid,
             "title": title,
             "description": desc,
             "modelFormat": "glb",
@@ -345,7 +348,7 @@ def create_review_batch(
         }
         tok = mint_token(
             "place_3d_model",
-            parcel_id,
+            item_pid,
             place_params,
             ttl_s=max(PREVIEW_TOKEN_TTL_S, 6 * 3600),
             metadata={"draft_id": draft_id, "batch_id": batch_id},
@@ -357,7 +360,11 @@ def create_review_batch(
             "kind": "custom_glb",
             "status": "awaiting_approval",
             "created_at": int(time.time()),
-            "parcel_id": parcel_id,
+            "parcel_id": item_pid,
+            "land_name": item_land,
+            "preview_delivered": False,
+            "preview_tg_message_id": None,
+            "preview_sent_at": None,
             "prompt": f"{batch_title}: {title}",
             "style_hint": engine_lbl,
             "engine": engine_lbl,
@@ -376,6 +383,8 @@ def create_review_batch(
         staged_items.append({
             "index": len(staged_items),
             "draft_id": draft_id,
+            "parcel_id": item_pid,
+            "land_name": item_land,
             "title": title,
             "description": desc,
             "glb_path": str(dst_glb),
@@ -421,25 +430,81 @@ def create_review_batch(
         "stop_requested": False,
         "publish_mode": "hybrid",
         "contact_sheets": sheets,
+        "preview_delivered": False,
+        "sheet_message_ids": [],
+        "preview_sent_at": None,
+        "preview_tg_error": None if send_tg else "suppressed (--no-tg)",
         "items": staged_items,
     }
     save_batch(batch, state_dir)
 
     tg_sent = False
+    sheet_mids: List[Optional[int]] = []
     if send_tg:
         for si, sp in enumerate(sheets):
             cap = f"🖼️ {batch['title']} — Preview Sheet {si + 1} of {len(sheets)} ({nice_land})"
-            send_photo(sp, caption=cap)
+            pr = send_photo(sp, caption=cap)
+            delivered, mid = _tg_photo_delivered(pr)
+            if not delivered:
+                err = str((pr.get("error") if isinstance(pr, dict) else None) or "Telegram sendPhoto failed")
+                batch["preview_delivered"] = False
+                batch["sheet_message_ids"] = sheet_mids
+                batch["preview_tg_error"] = err
+                save_batch(batch, state_dir)
+                # NEVER post approval buttons referencing preview sheets that failed to arrive!
+                return {
+                    "ok": False,
+                    "batch_id": batch_id,
+                    "count": len(staged_items),
+                    "contact_sheets": sheets,
+                    "sheets_sent": len(sheet_mids),
+                    "sheets_total": len(sheets),
+                    "preview_delivered": False,
+                    "telegram_sent": False,
+                    "error": (
+                        f"Preview sheet {si + 1} of {len(sheets)} failed to upload to Telegram ({err}). "
+                        "Approval buttons were NOT sent — retry before asking the user to approve."
+                    ),
+                    "batch": batch,
+                }
+            sheet_mids.append(mid)
+
+        sent_ts = int(time.time())
+        batch["preview_delivered"] = True
+        batch["sheet_message_ids"] = sheet_mids
+        batch["preview_sent_at"] = sent_ts
+        batch["preview_tg_error"] = None
+        save_batch(batch, state_dir)
+        # Stamp verified delivery receipt on every staged child draft before posting buttons.
+        for it in staged_items:
+            d_obj = load_draft(it["draft_id"], state_dir)
+            if d_obj:
+                d_obj["preview_delivered"] = True
+                d_obj["preview_tg_message_id"] = sheet_mids[0] if sheet_mids else None
+                d_obj["preview_sent_at"] = sent_ts
+                d_obj["preview_tg_error"] = None
+                _save_draft(d_obj, state_dir)
+
         hub_txt, hub_rows = format_batch_hub_card(batch)
         res_tg = send_telegram(hub_txt, inline_rows=hub_rows, disable_preview=True)
         tg_sent = bool(res_tg and res_tg.get("ok"))
 
     return {
-        "ok": True,
+        "ok": True if (not send_tg or tg_sent) else False,
         "batch_id": batch_id,
         "count": len(staged_items),
         "contact_sheets": sheets,
+        "sheets_sent": len(sheet_mids),
+        "sheets_total": len(sheets),
+        "preview_delivered": bool(batch.get("preview_delivered")),
+        "sheet_message_ids": sheet_mids,
         "telegram_sent": tg_sent,
+        "next_step": (
+            "Preview sheet photo(s) delivered to Telegram FIRST, followed by Review Each / Approve All buttons. "
+            "STOP here — wait for the user to inspect the image(s) and tap a button."
+            if tg_sent
+            else "Preview sheets were NOT sent to Telegram. Do NOT ask the user to approve or claim previews are above."
+        ),
         "batch": batch,
     }
 
@@ -764,6 +829,15 @@ def publish_approved_batch(
     batch = load_batch(batch_id, state_dir)
     if not batch:
         return {"ok": False, "error": "That review batch expired."}
+
+    if is_telegram_preview_gated(state_dir) and batch.get("preview_delivered") is False:
+        return {
+            "ok": False,
+            "error": (
+                "Blocked: preview contact sheet photo(s) were not delivered to Telegram for this batch. "
+                "Re-stage and send previews without --no-tg so the user can review images before publishing."
+            ),
+        }
 
     if approve_all_first:
         for it in batch.get("items") or []:

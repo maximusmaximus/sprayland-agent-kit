@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw, ImageFont
 from spray_confirm import get_state_dir
 from spray_http import call_mcp_tool, http_request_json, parcel_web_url
 from spray_models3d import stage_custom_generated_preview
-from spray_notify import send_photo, send_telegram
+from spray_notify import _tg_photo_delivered, send_photo, send_telegram
 from spray_validate import sanitize_description, sanitize_title
 from spray_venice import VENICE_BASE_URL, resolve_venice_key, venice_chat_complete
 
@@ -667,18 +667,33 @@ def update_concept_metadata(
 
     caption = build_concept_caption(rec)
     inline_rows = build_concept_inline_rows(concept_id, str(rec.get("parcel_id") or ""))
-    tg_res = None
+    delivered = False
+    msg_id = None
+    tg_err = None if send_tg else "suppressed (--no-tg)"
     if send_tg:
         tg_res = send_photo(sheet_p, caption=caption, inline_rows=inline_rows)
+        delivered, msg_id = _tg_photo_delivered(tg_res)
+        if not delivered:
+            tg_err = str((tg_res.get("error") if isinstance(tg_res, dict) else None) or "Telegram sendPhoto failed")
+    rec["preview_delivered"] = delivered
+    rec["preview_tg_message_id"] = msg_id
+    rec["preview_sent_at"] = int(time.time()) if delivered else None
+    rec["preview_tg_error"] = tg_err
+    _save_concept(rec, state_dir)
 
-    return {
-        "ok": True,
+    out_u: Dict[str, Any] = {
+        "ok": True if (not send_tg or delivered) else False,
         "concept": rec,
         "caption": caption,
         "inline_rows": inline_rows,
         "notes": notes,
-        "telegram_sent": bool(tg_res and tg_res.get("ok")),
+        "telegram_sent": delivered,
+        "preview_delivered": delivered,
+        "preview_tg_message_id": msg_id,
     }
+    if send_tg and not delivered:
+        out_u["error"] = f"Concept preview rendered locally, but Telegram photo delivery failed ({tg_err}). Do NOT reference a preview above."
+    return out_u
 
 
 def _fallback_rough_placeholder_art(title: str, theme: str) -> Image.Image:
@@ -789,17 +804,32 @@ def create_concept_preview(
     caption = build_concept_caption(rec)
     inline_rows = build_concept_inline_rows(concept_id, parcel_id)
 
-    tg_res = None
+    delivered = False
+    msg_id = None
+    tg_err = None if send_tg else "suppressed (--no-tg)"
     if send_tg:
         tg_res = send_photo(sheet_png, caption=caption, inline_rows=inline_rows)
+        delivered, msg_id = _tg_photo_delivered(tg_res)
+        if not delivered:
+            tg_err = str((tg_res.get("error") if isinstance(tg_res, dict) else None) or "Telegram sendPhoto failed")
+    rec["preview_delivered"] = delivered
+    rec["preview_tg_message_id"] = msg_id
+    rec["preview_sent_at"] = int(time.time()) if delivered else None
+    rec["preview_tg_error"] = tg_err
+    _save_concept(rec, state_dir)
 
-    return {
-        "ok": True,
+    out_c: Dict[str, Any] = {
+        "ok": True if (not send_tg or delivered) else False,
         "concept": rec,
         "caption": caption,
         "inline_rows": inline_rows,
-        "telegram_sent": bool(tg_res and tg_res.get("ok")),
+        "telegram_sent": delivered,
+        "preview_delivered": delivered,
+        "preview_tg_message_id": msg_id,
     }
+    if send_tg and not delivered:
+        out_c["error"] = f"Concept preview rendered locally, but Telegram photo delivery failed ({tg_err}). Do NOT reference a preview above."
+    return out_c
 
 
 def iterate_concept(
