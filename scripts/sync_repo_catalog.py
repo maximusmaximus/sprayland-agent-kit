@@ -61,7 +61,7 @@ def categorize_tool(name: str) -> str:
         return "Deeds & Marketplace"
     if any(k in n for k in ("transport", "consensus")):
         return "Transports & Physical Keys"
-    if any(k in n for k in ("chat", "profile")):
+    if any(k in n for k in ("chat", "profile", "star_land", "starred_land")):
         return "Chat & Profiles"
     if any(k in n for k in ("signature", "pending", "status", "stats")):
         return "Auth, Approvals & Status"
