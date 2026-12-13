@@ -46,9 +46,66 @@ from spray_preview import parse_glb_triangles, render_preview_png
 from spray_validate import inspect_glb_orientation, sanitize_description, sanitize_title
 
 BATCH_PUBLISH_PACE_S = 12.0
+MULTI_LAND_AGENT_PACE_S = 5.0
 SHEET_COLS = 4
 SHEET_ROWS = 2
 SHEET_MAX_PER_PAGE = SHEET_COLS * SHEET_ROWS  # 8 zoomed hero tiles per contact sheet
+
+
+def _is_valid_parcel_id(pid: str) -> bool:
+    s = str(pid or "").strip().upper()
+    return s.startswith("GLAND-") and len(s) >= 10
+
+
+def _normalize_claim_spec(
+    raw_claim: Any,
+    item_pid: str,
+    item_land: str,
+) -> Optional[Dict[str, Any]]:
+    """Normalize an optional per-item `claim_land` spec for sequential auto-claim inside a batch."""
+    if not isinstance(raw_claim, dict) or not raw_claim:
+        return None
+    spec: Dict[str, Any] = {}
+    cpid = str(raw_claim.get("parcelId") or raw_claim.get("parcel_id") or item_pid or "").strip().upper()
+    if _is_valid_parcel_id(cpid):
+        spec["parcelId"] = cpid
+    if raw_claim.get("lat") is not None:
+        spec["lat"] = float(raw_claim["lat"])
+    if raw_claim.get("lng") is not None:
+        spec["lng"] = float(raw_claim["lng"])
+    cname = str(raw_claim.get("customName") or raw_claim.get("custom_name") or item_land or "").strip()
+    if cname and not _is_valid_parcel_id(cname):
+        spec["customName"] = sanitize_title(cname, fallback="New Land")
+    cdesc = str(raw_claim.get("description") or "").strip()
+    if cdesc:
+        spec["description"] = sanitize_description(cdesc, fallback="Custom AR showcase parcel.")
+    if raw_claim.get("curationNote"):
+        spec["curationNote"] = str(raw_claim["curationNote"]).strip()[:240]
+    if isinstance(raw_claim.get("volume"), dict) and raw_claim["volume"]:
+        spec["volume"] = dict(raw_claim["volume"])
+    if raw_claim.get("mode") in ("agent", "owner", "hybrid"):
+        spec["_claim_mode"] = str(raw_claim["mode"])
+    # Must have at least a parcelId or lat+lng to be claimable
+    if not spec.get("parcelId") and not ("lat" in spec and "lng" in spec):
+        return None
+    return spec
+
+
+def _batch_land_summary(batch: Dict[str, Any]) -> Tuple[int, int, str]:
+    """Return (unique_land_count, claim_count, friendly_label) for single- or multi-land batches."""
+    items = batch.get("items") or []
+    base_pid = str(batch.get("parcel_id") or "").strip().upper()
+    pids = {str(it.get("parcel_id") or base_pid).strip().upper() for it in items if (it.get("parcel_id") or base_pid)}
+    unique_lands = max(1, len(pids)) if items else 1
+    claim_count = sum(1 for it in items if isinstance(it.get("claim"), dict) and it.get("claim"))
+    if unique_lands > 1:
+        if claim_count:
+            return unique_lands, claim_count, f"{unique_lands} lands ({claim_count} auto-claimed sequentially)"
+        return unique_lands, claim_count, f"{unique_lands} lands"
+    land = str(batch.get("land_name") or "your land")
+    if claim_count:
+        return 1, claim_count, f"{land} (auto-claimed before placing)"
+    return 1, 0, land
 
 
 def _batches_dir(state_dir: Optional[Path] = None) -> Path:
@@ -137,6 +194,15 @@ def build_contact_sheets(
     f_ttl = _load_label_font(15)
     f_meta = _load_label_font(12)
 
+    unique_pids = {str(it.get("parcel_id") or "").strip().upper() for it in items if it.get("parcel_id")}
+    multi_land = len(unique_pids) > 1
+    claim_n = sum(1 for it in items if isinstance(it.get("claim"), dict) and it.get("claim"))
+    sheet_land_lbl = (
+        f"{len(unique_pids)} lands ({claim_n} auto-claim)"
+        if multi_land and claim_n
+        else (f"{len(unique_pids)} lands" if multi_land else land_name)
+    )
+
     for pi in range(pages):
         chunk = items[pi * SHEET_MAX_PER_PAGE : (pi + 1) * SHEET_MAX_PER_PAGE]
         rows = 1 if len(chunk) <= SHEET_COLS else SHEET_ROWS
@@ -154,7 +220,7 @@ def build_contact_sheets(
         end_n = start_n + len(chunk) - 1
         title_txt = f"{batch_title[:42]}  ·  Preview Sheet {pi + 1} of {pages} (#{start_n}–#{end_n})"
         draw.text((20, 11), title_txt, font=f_hdr, fill=(0, 245, 212))
-        sub_txt = f"Land: {land_name}  ·  Awaiting Your Review (0 published yet)"
+        sub_txt = f"Land: {sheet_land_lbl}  ·  Awaiting Your Review (0 published yet)"
         draw.text((20, 39), sub_txt, font=f_sub, fill=(157, 182, 212))
 
         for ti, it in enumerate(chunk):
@@ -189,7 +255,11 @@ def build_contact_sheets(
             h_m = float(dims[1]) if len(dims) >= 2 else 0.0
             h_ft = h_m * 3.28084
             draw.text((x0 + 10, ly + 6), f"#{idx_num}  {nm}", font=f_ttl, fill=(235, 244, 255))
-            draw.text((x0 + 10, ly + 26), f"Height: {h_m:.2f}m ({h_ft:.1f} ft)  ·  3D Check OK", font=f_meta, fill=(116, 224, 198))
+            if multi_land and it.get("land_name"):
+                sub_tile = f"{str(it['land_name'])[:20]}  ·  {h_m:.2f}m ({h_ft:.1f} ft)"
+            else:
+                sub_tile = f"Height: {h_m:.2f}m ({h_ft:.1f} ft)  ·  3D Check OK"
+            draw.text((x0 + 10, ly + 26), sub_tile, font=f_meta, fill=(116, 224, 198))
 
         # Footer
         fy = ch - ftr_h
@@ -197,7 +267,7 @@ def build_contact_sheets(
         draw.line([0, fy, cw, fy], fill=(38, 62, 92), width=2)
         draw.text(
             (20, fy + 12),
-            "Tap Review Each (1 by 1) to inspect every angle, or Approve All when you love the set.",
+            "Tap Approve & Place All to auto-place the whole batch in 1 tap, or Review Each (1 by 1).",
             font=f_sub,
             fill=(255, 218, 122),
         )
@@ -265,8 +335,17 @@ def create_review_batch(
             })
             continue
 
-        item_pid = str(raw.get("parcel_id") or raw.get("parcelId") or parcel_id).strip().upper()
-        item_land = str(raw.get("land_name") or raw.get("landName") or (land_name if item_pid == parcel_id.strip().upper() else item_pid)).strip()
+        raw_claim = raw.get("claim") or raw.get("claim_land")
+        claim_pid = str((raw_claim or {}).get("parcelId") or (raw_claim or {}).get("parcel_id") or "").strip().upper() if isinstance(raw_claim, dict) else ""
+        item_pid = str(raw.get("parcel_id") or raw.get("parcelId") or claim_pid or parcel_id or f"PENDING-{idx + 1}").strip().upper()
+        claim_cname = str((raw_claim or {}).get("customName") or (raw_claim or {}).get("custom_name") or "").strip() if isinstance(raw_claim, dict) else ""
+        item_land = str(
+            raw.get("land_name")
+            or raw.get("landName")
+            or claim_cname
+            or (land_name if item_pid == str(parcel_id or "").strip().upper() else item_pid)
+        ).strip()
+        claim_spec = _normalize_claim_spec(raw_claim, item_pid, item_land)
         title = sanitize_title(str(raw.get("title") or f"Model {idx + 1}"), fallback=f"Model {idx + 1}")
         desc = sanitize_description(
             str(raw.get("description") or f"Custom 3D model {title} crafted for {item_land or 'this land'}."),
@@ -385,6 +464,8 @@ def create_review_batch(
             "draft_id": draft_id,
             "parcel_id": item_pid,
             "land_name": item_land,
+            "claim": claim_spec,
+            "claimed_ok": False,
             "title": title,
             "description": desc,
             "glb_path": str(dst_glb),
@@ -410,7 +491,8 @@ def create_review_batch(
             "invalid_items": rejected_invalid,
         }
 
-    nice_land = (land_name or parcel_id).strip()
+    base_pid = str(parcel_id or (staged_items[0].get("parcel_id") if staged_items else "")).strip().upper()
+    nice_land = (land_name or (staged_items[0].get("land_name") if staged_items else "") or base_pid).strip()
     sheets = build_contact_sheets(
         staged_items,
         batch_id=batch_id,
@@ -422,7 +504,7 @@ def create_review_batch(
     batch: Dict[str, Any] = {
         "batch_id": batch_id,
         "title": batch_title.strip()[:80],
-        "parcel_id": parcel_id.strip().upper(),
+        "parcel_id": base_pid,
         "land_name": nice_land,
         "summary_note": summary_note.strip()[:400],
         "created_at": int(time.time()),
@@ -529,10 +611,10 @@ def batch_counts(batch: Dict[str, Any]) -> Dict[str, int]:
 
 def format_batch_hub_card(batch: Dict[str, Any]) -> Tuple[str, List[List[Dict[str, str]]]]:
     bid = batch["batch_id"]
-    pid = batch["parcel_id"]
-    land = batch.get("land_name") or "your land"
+    pid = str(batch.get("parcel_id") or "").strip().upper()
     items = batch.get("items") or []
     c = batch_counts(batch)
+    unique_lands, claim_count, land_summary = _batch_land_summary(batch)
 
     heights = [float((it.get("dimensions_m") or [0, 0, 0])[1]) for it in items if len(it.get("dimensions_m") or []) >= 2]
     h_txt = ""
@@ -560,51 +642,64 @@ def format_batch_hub_card(batch: Dict[str, Any]) -> Tuple[str, List[List[Dict[st
         status_parts.append(f"{c['failed']} failed")
     status_line = " · ".join(status_parts) or "0 items"
 
+    land_key = "Lands" if unique_lands > 1 else "Land"
+    self_sign_note = (
+        f"• One-tap self-sign: Tap ⚡ Approve & Place All once to "
+        + ("claim each land & " if claim_count else "")
+        + f"place all {c['total']} models automatically — no per-model approval prompts.\n"
+    )
+
     text = (
-        f"🚀 Ready for Your Review — {batch['title']} ({c['total']} Models)\n"
-        f"• Land: {land}\n"
+        f"🚀 Batch Ready for Your Review — {batch['title']} ({c['total']} Models)\n"
+        f"• {land_key}: {land_summary}\n"
         + h_txt
         + note_txt
         + f"• Quality check: All {c['total']} solid, grounded, and upright\n"
+        + self_sign_note
         + f"• Status: {status_line}\n\n"
     )
 
     rows: List[List[Dict[str, str]]] = []
+    has_valid_url = _is_valid_parcel_id(pid)
     if batch.get("status") == "cancelled":
         text += "🗑️ This review batch was discarded — nothing was published."
-        rows.append([{"text": "🔗 View Land on SPRAY.LAND", "url": parcel_web_url(pid)}])
+        if has_valid_url:
+            rows.append([{"text": "🔗 View Land on SPRAY.LAND", "url": parcel_web_url(pid)}])
         return text, rows
 
     if done_n == c["total"] and c["total"] > 0:
         text += "✅ All models in this batch have been published!"
-        rows.append([{"text": "✍️ Confirm on SPRAY.LAND", "url": parcel_web_url(pid)}])
+        if has_valid_url:
+            rows.append([{"text": "✍️ Confirm on SPRAY.LAND" if c["submitted"] else "🔗 View Live on SPRAY.LAND", "url": parcel_web_url(pid)}])
         return text, rows
 
     if ready_to_send > 0:
         text += f"Tap below to publish your {ready_to_send} approved model(s), or continue reviewing:"
         rows.append([
+            {"text": f"⚡ Place {ready_to_send} All Now", "callback_data": f"spl:btgo:{bid}:a"},
             {"text": f"🚀 Publish {ready_to_send} (Sign)", "callback_data": f"spl:btgo:{bid}:h"},
-            {"text": f"⚡ Publish {ready_to_send} Now", "callback_data": f"spl:btgo:{bid}:a"},
         ])
     else:
-        text += "Nothing has been sent to SPRAY.LAND yet. Choose how you'd like to review:"
-
-    if unreviewed > 0:
-        first_idx = next_unreviewed_index(batch, 0)
-        lbl = f"🔍 Review Each ({unreviewed} left)" if done_n or ready_to_send or c["rejected"] else "🔍 Review Each (1 by 1)"
-        rows.append([{"text": lbl, "callback_data": f"spl:btrv:{bid}:{first_idx}"}])
+        text += "Nothing has been placed yet. Approve the whole batch in 1 tap or inspect individually:"
 
     if unreviewed > 0:
         rows.append([
+            {"text": f"⚡ Approve & Place All ({unreviewed})", "callback_data": f"spl:btgo:{bid}:a:all"},
+        ])
+        first_idx = next_unreviewed_index(batch, 0)
+        lbl = f"🔍 Review Each ({unreviewed} left)" if done_n or ready_to_send or c["rejected"] else "🔍 Review Each (1 by 1)"
+        rows.append([
+            {"text": lbl, "callback_data": f"spl:btrv:{bid}:{first_idx}"},
             {"text": "✅ Approve All (Sign)", "callback_data": f"spl:btaa:{bid}:h"},
-            {"text": "⚡ Approve All Now", "callback_data": f"spl:btaa:{bid}:a"},
         ])
 
     bottom: List[Dict[str, str]] = []
     if unreviewed > 0 or ready_to_send > 0:
         bottom.append({"text": "❌ Reject All", "callback_data": f"spl:btrj:{bid}"})
-    bottom.append({"text": "🔗 View Land", "url": parcel_web_url(pid)})
-    rows.append(bottom)
+    if has_valid_url:
+        bottom.append({"text": "🔗 View Land", "url": parcel_web_url(pid)})
+    if bottom:
+        rows.append(bottom)
     return text, rows
 
 
@@ -651,9 +746,11 @@ def format_item_review_card(batch: Dict[str, Any], idx: int) -> Tuple[Optional[s
     rem_left = sum(1 for x in items[idx:] if x.get("decision") in ("pending", "skipped"))
     c = batch_counts(batch)
 
+    item_land_lbl = str(it.get("land_name") or batch.get("land_name") or "your land")
+    claim_tag = " (will auto-claim)" if isinstance(it.get("claim"), dict) and it.get("claim") and not it.get("claimed_ok") else ""
     caption = (
         f"🔍 Model {idx + 1} of {n} — {it['title']}\n"
-        f"• Land: {batch.get('land_name') or 'your land'}\n"
+        f"• Land: {item_land_lbl}{claim_tag}\n"
         f"• Size: {w_m:.2f} × {h_m:.2f} × {d_m:.2f}m ({h_ft:.1f} ft tall)\n"
         f"• {it.get('description') or ''}\n"
         f"• Status: {dec_lbl}  ({c['approved']} approved · {c['rejected']} rejected)"
@@ -756,9 +853,15 @@ def format_approve_all_confirm_card(
     c = batch_counts(batch)
     to_send = c["pending"] + c["skipped"] + c["approved"]
     is_instant = mode_code == "a"
-    land = batch.get("land_name") or "your land"
-    mode_lbl = "Place Instantly (no signature needed)" if is_instant else "Place as Me (confirm on your other device)"
-    est_min = max(1, int(round((to_send * BATCH_PUBLISH_PACE_S) / 60.0)))
+    unique_lands, claim_count, land_summary = _batch_land_summary(batch)
+    land_key = "Lands" if unique_lands > 1 else "Land"
+    mode_lbl = (
+        "Agent Self-Sign (claims & places all automatically — zero per-model prompts)"
+        if is_instant
+        else "Place as Me (confirm queued requests on your other device)"
+    )
+    eff_pace = MULTI_LAND_AGENT_PACE_S if (is_instant and unique_lands > 1) else BATCH_PUBLISH_PACE_S
+    est_min = max(1, int(round((to_send * eff_pace) / 60.0)))
 
     cap_note = ""
     if not is_instant and isinstance(live_pending_count, int) and live_pending_count > 0:
@@ -777,7 +880,7 @@ def format_approve_all_confirm_card(
 
     text = (
         f"✅ Confirm Approve All — {batch['title']}\n"
-        f"• Land: {land}\n"
+        f"• {land_key}: {land_summary}\n"
         f"• Models to publish: {to_send} (paced safely ~{est_min} min)\n"
         f"• Mode: {mode_lbl}\n"
         + cap_note
@@ -804,6 +907,93 @@ def count_live_pending_signatures(state_dir: Optional[Path] = None) -> int:
     return 0
 
 
+def _sleep_respecting_stop(batch_id: str, seconds: float, state_dir: Optional[Path]) -> bool:
+    """Sleep up to `seconds` in 1s slices, returning True if stop_requested fired."""
+    if seconds <= 0:
+        return False
+    slept = 0.0
+    while slept < seconds:
+        step = min(1.0, seconds - slept)
+        time.sleep(step)
+        slept += step
+        fresh = load_batch(batch_id, state_dir)
+        if fresh and fresh.get("stop_requested"):
+            return True
+    return False
+
+
+def _claim_item_land_if_needed(
+    batch_id: str,
+    it: Dict[str, Any],
+    *,
+    mode: str,
+    pace_s: float,
+    state_dir: Optional[Path],
+) -> Tuple[bool, str, bool]:
+    """
+    Claim the item's target land immediately before placing its approved model (supporting sequential
+    starter-slot unlocks across a multi-land batch without asking the user on every land).
+    Returns (ok, error_or_note, token_needs_refresh).
+    """
+    claim_spec = it.get("claim")
+    if not isinstance(claim_spec, dict) or not claim_spec or it.get("claimed_ok"):
+        return True, "", False
+
+    claim_args = {k: v for k, v in claim_spec.items() if not str(k).startswith("_")}
+    if _is_valid_parcel_id(str(it.get("parcel_id") or "")) and not claim_args.get("parcelId"):
+        claim_args["parcelId"] = str(it["parcel_id"]).strip().upper()
+    claim_mode = str(claim_spec.get("_claim_mode") or "hybrid")
+
+    last_err = "Land claim failed"
+    res: Dict[str, Any] = {}
+    for attempt in range(3):
+        res = call_mcp_tool("claim_land", claim_args, mode=claim_mode, state_dir=state_dir, timeout=45.0)
+        if res.get("ok"):
+            break
+        err_l = str(res.get("error") or "").lower()
+        code = int(res.get("http_status") or 0)
+        if code == 409 or "already claimed" in err_l or "already exists" in err_l or "already owned" in err_l:
+            it["claimed_ok"] = True
+            return True, "already_claimed", False
+        if code in (401, 403) and claim_mode != "agent" and mode == "agent":
+            claim_mode = "agent"
+            continue
+        if code == 429 and attempt < 2:
+            # Starter slot unlock from previous sculpture or brief rate limit -> wait briefly and retry
+            wait_s = (5.0 if attempt == 0 else 10.0) if pace_s > 0 else 0.0
+            if _sleep_respecting_stop(batch_id, wait_s, state_dir):
+                return False, "Stopped by user while waiting for slot unlock", False
+            continue
+        last_err = str(res.get("error") or f"claim_land HTTP {code or 'error'}")[:180]
+        return False, last_err, False
+
+    if not res.get("ok"):
+        return False, last_err, False
+
+    it["claimed_ok"] = True
+    data = res.get("data") if isinstance(res.get("data"), dict) else {}
+    new_pid = str(
+        data.get("parcelId")
+        or (data.get("parcel") or {}).get("parcelId")
+        or (data.get("land") or {}).get("parcelId")
+        or claim_args.get("parcelId")
+        or it.get("parcel_id")
+        or ""
+    ).strip().upper()
+    token_needs_refresh = False
+    if _is_valid_parcel_id(new_pid) and new_pid != str(it.get("parcel_id") or "").strip().upper():
+        it["parcel_id"] = new_pid
+        d_obj = load_draft(it["draft_id"], state_dir)
+        if d_obj:
+            d_obj["parcel_id"] = new_pid
+            pp = dict(d_obj.get("place_params") or {})
+            pp["parcelId"] = new_pid
+            d_obj["place_params"] = pp
+            _save_draft(d_obj, state_dir)
+            token_needs_refresh = True
+    return True, "", token_needs_refresh
+
+
 def publish_approved_batch(
     batch_id: str,
     *,
@@ -814,8 +1004,10 @@ def publish_approved_batch(
     state_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """
-    Publish user-approved models in a batch one by one with safe pacing and pending-queue cap.
-    STRICTLY requires live human Telegram inline button authorization!
+    Publish user-approved models in a batch one by one with safe pacing, optional sequential
+    per-item `claim_land`, and pending-queue cap protection.
+    STRICTLY requires live human Telegram inline button authorization — once the user taps
+    Approve All / Publish Approved once, all items run to completion with zero per-item prompts!
     """
     if not is_human_inline_authorized():
         return {
@@ -849,9 +1041,9 @@ def publish_approved_batch(
     batch["publish_mode"] = mode
     save_batch(batch, state_dir)
 
-    pid = batch["parcel_id"]
-    land = batch.get("land_name") or "your land"
-    link = parcel_web_url(pid)
+    pid = str(batch.get("parcel_id") or "").strip().upper()
+    unique_lands, _claim_n, land_summary = _batch_land_summary(batch)
+    link = parcel_web_url(pid) if _is_valid_parcel_id(pid) else "https://spray.land"
     stop_rows = [[{"text": "🛑 Stop Publishing", "callback_data": f"spl:btst:{batch_id}"}]]
 
     to_run = [it for it in (batch.get("items") or []) if it.get("decision") in ("approved", "failed")]
@@ -861,12 +1053,15 @@ def publish_approved_batch(
         return {"ok": True, "sent": 0, "remaining": 0, "card": "ℹ️ No approved models left to publish in this batch.", "inline_rows": [[{"text": "🔗 View Land", "url": link}]]}
 
     live_pending = count_live_pending_signatures(state_dir) if mode != "agent" else 0
+    claimed_count = 0
     sent_count = 0
     live_count = 0
     dup_count = 0
     fail_count = 0
     paused_for_cap = False
     stopped_by_user = False
+    prev_pid = ""
+    placed_lands: List[Tuple[str, str]] = []
 
     for pos, it in enumerate(to_run):
         # Reload to observe Stop button press
@@ -879,20 +1074,39 @@ def publish_approved_batch(
             paused_for_cap = True
             break
 
+        item_pid = str(it.get("parcel_id") or pid).strip().upper()
         if pos > 0 and pace_s > 0:
-            slept = 0.0
-            while slept < pace_s:
-                step = min(1.0, pace_s - slept)
-                time.sleep(step)
-                slept += step
-                fresh = load_batch(batch_id, state_dir)
-                if fresh and fresh.get("stop_requested"):
-                    stopped_by_user = True
-                    break
-            if stopped_by_user:
+            eff_pace = (
+                MULTI_LAND_AGENT_PACE_S
+                if (pace_s == BATCH_PUBLISH_PACE_S and mode == "agent" and item_pid != prev_pid)
+                else pace_s
+            )
+            if _sleep_respecting_stop(batch_id, eff_pace, state_dir):
+                stopped_by_user = True
                 break
 
-        d_tok = str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
+        had_claim = isinstance(it.get("claim"), dict) and bool(it.get("claim")) and not it.get("claimed_ok")
+        claim_ok, claim_err, need_tok_refresh = _claim_item_land_if_needed(
+            batch_id,
+            it,
+            mode=mode,
+            pace_s=pace_s,
+            state_dir=state_dir,
+        )
+        if not claim_ok:
+            if "stopped by user" in claim_err.lower():
+                stopped_by_user = True
+                break
+            it["decision"] = "failed"
+            it["error"] = f"Claim failed: {claim_err}"[:180]
+            fail_count += 1
+            save_batch(batch, state_dir)
+            continue
+        if had_claim and claim_err != "already_claimed":
+            claimed_count += 1
+        item_pid = str(it.get("parcel_id") or pid).strip().upper()
+
+        d_tok = "" if need_tok_refresh else str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
         res = approve_and_place_draft(
             draft_id=it["draft_id"],
             confirm_token=d_tok,
@@ -902,7 +1116,9 @@ def publish_approved_batch(
             state_dir=state_dir,
         )
         if not res.get("ok") and res.get("http_status") == 429 and pace_s > 0:
-            time.sleep(max(14.0, pace_s))
+            if _sleep_respecting_stop(batch_id, max(14.0, pace_s), state_dir):
+                stopped_by_user = True
+                break
             d_tok = str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
             res = approve_and_place_draft(
                 draft_id=it["draft_id"],
@@ -922,6 +1138,12 @@ def publish_approved_batch(
                 it["decision"] = "placed"
                 live_count += 1
             it["error"] = ""
+            final_pid = str(res.get("parcelId") or item_pid).strip().upper()
+            if _is_valid_parcel_id(final_pid):
+                it["parcel_id"] = final_pid
+                lbl = str(it.get("land_name") or it.get("title") or final_pid)
+                placed_lands.append((lbl, final_pid))
+                prev_pid = final_pid
         elif res.get("duplicate_pending"):
             it["decision"] = "submitted"
             it["error"] = "Already waiting in your SPRAY.LAND approvals queue"
@@ -934,10 +1156,13 @@ def publish_approved_batch(
         save_batch(batch, state_dir)
 
         if progress_cb and ((pos + 1) % 2 == 0 or pos == 0):
+            cur_lbl = str(it.get("land_name") or it.get("title") or f"Item {pos + 1}")
             prog = (
-                f"🚀 Publishing {batch['title']} to {land}...\n"
-                f"• Progress: {pos + 1} of {len(to_run)} checked\n"
-                f"• Sent for signature: {sent_count} · Live: {live_count}"
+                f"🚀 Publishing {batch['title']} ({land_summary})...\n"
+                f"• Progress: {pos + 1} of {len(to_run)} ({cur_lbl})\n"
+                + (f"• Claimed: {claimed_count} · " if claimed_count else "• ")
+                + f"Live: {live_count}"
+                + (f" · Queued for sign: {sent_count}" if sent_count else "")
                 + (f" · Already pending: {dup_count}" if dup_count else "")
                 + (f" · Failed: {fail_count}" if fail_count else "")
             )
@@ -956,6 +1181,9 @@ def publish_approved_batch(
     save_batch(batch, state_dir)
 
     mode_code = "a" if mode == "agent" else "h"
+    first_live_pid = placed_lands[0][1] if placed_lands else (pid if _is_valid_parcel_id(pid) else "")
+    final_link = parcel_web_url(first_live_pid) if first_live_pid else "https://spray.land"
+
     lines = []
     if stopped_by_user:
         lines.append(f"🛑 Publishing Paused — {batch['title']}")
@@ -964,17 +1192,30 @@ def publish_approved_batch(
     else:
         lines.append(f"📲 Batch Submitted — {batch['title']}" if sent_count else f"✅ Batch Finished — {batch['title']}")
 
-    lines.append(f"• Land: {land}")
+    lines.append(f"• {'Lands' if unique_lands > 1 else 'Land'}: {land_summary}")
+    if claimed_count:
+        lines.append(f"• Lands claimed automatically: {claimed_count}")
     if sent_count:
         lines.append(f"• Queued for signature: {sent_count}")
     if live_count:
-        lines.append(f"• Placed live instantly: {live_count}")
+        lines.append(f"• Placed live instantly (self-signed): {live_count}")
     if dup_count:
         lines.append(f"• Already waiting in queue (skipped duplicates): {dup_count}")
     if fail_count:
         lines.append(f"• Failed: {fail_count}")
     if rem:
         lines.append(f"• Remaining ready to send: {rem}")
+
+    if unique_lands > 1 and placed_lands:
+        lines.append("")
+        seen_l: set[str] = set()
+        for lbl, lpid in placed_lands:
+            if lpid in seen_l:
+                continue
+            seen_l.add(lpid)
+            lines.append(f"• {lbl} — {parcel_web_url(lpid)}")
+            if len(seen_l) >= 20:
+                break
 
     if sent_count or dup_count:
         lines.append(
@@ -985,7 +1226,7 @@ def publish_approved_batch(
         lines.append("After approving or clearing older requests, tap Continue Remaining below.")
 
     final_rows: List[List[Dict[str, str]]] = [
-        [{"text": "✍️ Confirm on SPRAY.LAND" if (sent_count or dup_count) else "🔗 View Live on SPRAY.LAND", "url": link}]
+        [{"text": "✍️ Confirm on SPRAY.LAND" if (sent_count or dup_count) else "🔗 View Live on SPRAY.LAND", "url": final_link}]
     ]
     if rem > 0:
         final_rows.append([
@@ -994,6 +1235,7 @@ def publish_approved_batch(
         ])
     return {
         "ok": True,
+        "claimed": claimed_count,
         "sent": sent_count,
         "live": live_count,
         "duplicates_skipped": dup_count,
@@ -1001,6 +1243,7 @@ def publish_approved_batch(
         "remaining": rem,
         "paused_for_cap": paused_for_cap,
         "stopped": stopped_by_user,
+        "placed_lands": [{"land_name": lbl, "parcelId": lpid, "url": parcel_web_url(lpid)} for lbl, lpid in placed_lands],
         "card": "\n".join(lines),
         "inline_rows": final_rows,
     }
@@ -1010,9 +1253,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Multi-Model Visual Review Gate (Review Each / Approve All)")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    pc = sub.add_parser("create", help="Stage a batch of .glb models for Review Each / Approve All in Telegram")
-    pc.add_argument("--manifest", required=True, help="JSON list of {glb_path, title, description, offset, yaw_deg, scale}")
-    pc.add_argument("--parcel", required=True)
+    pc = sub.add_parser("create", help="Stage a batch of .glb models (1 or many lands, optional per-item claim) for 1-tap Approve All or Review Each in Telegram")
+    pc.add_argument("--manifest", required=True, help="JSON list of {glb_path, title, description, parcel_id?, land_name?, claim?, offset?, yaw_deg?, scale?}")
+    pc.add_argument("--parcel", default="", help="Default parcel ID (optional when manifest items specify parcel_id or claim)")
     pc.add_argument("--land-name", default="")
     pc.add_argument("--title", required=True)
     pc.add_argument("--note", default="")

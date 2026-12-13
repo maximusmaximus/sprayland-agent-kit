@@ -103,6 +103,22 @@ def is_telegram_preview_gated(state_dir: Optional[Path] = None) -> bool:
     return False
 
 
+def _recent_single_preview_count(state_dir: Optional[Path] = None, window_s: int = 900) -> int:
+    """Count non-batch single previews staged in the recent window to auto-detect accidental one-by-one batching."""
+    cutoff = time.time() - max(60, int(window_s))
+    count = 0
+    for p in _drafts_dir(state_dir).glob("drf_*.json"):
+        try:
+            d = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if d.get("batch_id"):
+            continue
+        if float(d.get("created_at") or 0) >= cutoff:
+            count += 1
+    return count
+
+
 def _deliver_preview_photo(
     draft: Dict[str, Any],
     preview_png: Path,
@@ -155,7 +171,7 @@ def _deliver_preview_photo(
             ),
         }
 
-    return {
+    out: Dict[str, Any] = {
         "ok": True,
         "telegram_sent": True,
         "preview_delivered": True,
@@ -165,6 +181,19 @@ def _deliver_preview_photo(
             "STOP here — do NOT call approve-place, do NOT place a test copy, and wait for the user to inspect the image and tap a button."
         ),
     }
+    if not draft.get("batch_id"):
+        recent_n = _recent_single_preview_count(state_dir, window_s=900)
+        if recent_n >= 2:
+            out["batch_detected"] = True
+            out["recent_single_previews"] = recent_n
+            out["batch_hint"] = (
+                f"BATCH DETECTED ({recent_n} separate single previews staged in the last 15 min): "
+                "STOP sending models one by one! Bundle ALL remaining models (1 or many lands — each manifest item supports "
+                "optional 'parcel_id', 'land_name', and 'claim': {parcelId, lat, lng, customName, description, volume} for "
+                "sequential auto-claim as starter slots unlock) into ONE `spray_batch.py create` call so the user sees contact "
+                "sheets and taps `⚡ Approve & Place All` ONCE instead of approving every single model individually!"
+            )
+    return out
 
 
 def _sanitize_cli_output(obj: Any) -> Any:

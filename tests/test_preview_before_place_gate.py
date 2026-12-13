@@ -285,6 +285,138 @@ class TestPreviewBeforePlaceGate(unittest.TestCase):
             self.assertFalse(c_fail["preview_delivered"])
             self.assertIn("502 Bad Gateway", c_fail["error"])
 
+    def test_one_tap_batch_auto_claim_sequential_slots_and_burst_detection(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            sdir = Path(td)
+            g0 = _write_sample_rocket(sdir / "c0.glb", 0)
+            g1 = _write_sample_rocket(sdir / "c1.glb", 1)
+            g2 = _write_sample_rocket(sdir / "c2.glb", 2)
+
+            # 1) Staging 2 separate single previews within 15 min triggers batch_detected advisory
+            with (
+                patch.object(sm, "call_studio_render_preview", return_value=None),
+                patch.object(sm, "send_photo", return_value={"ok": True, "result": {"message_id": 501}}),
+            ):
+                p1 = sm.stage_local_glb_preview(glb_path_in=g0, parcel_id="GLAND-DEMO4001", title="Solo One", send_tg=True, state_dir=sdir)
+                p2 = sm.stage_local_glb_preview(glb_path_in=g1, parcel_id="GLAND-DEMO4002", title="Solo Two", send_tg=True, state_dir=sdir)
+            self.assertTrue(p1["ok"])
+            self.assertFalse(p1.get("batch_detected", False))
+            self.assertTrue(p2["ok"])
+            self.assertTrue(p2.get("batch_detected"))
+            self.assertIn("spray_batch.py create", p2.get("batch_hint", ""))
+
+            # 2) Multi-land batch with per-item `claim` specs (including a dynamic PENDING parcel, 429 retry, and 409 already-claimed)
+            items = [
+                {
+                    "glb_path": str(g0),
+                    "parcel_id": "GLAND-DEMO5001",
+                    "land_name": "Alpha Plot",
+                    "title": "Alpha Model",
+                    "claim": {"lat": 37.751, "lng": -122.431, "customName": "Alpha Plot", "volume": {"widthMeters": 18, "depthMeters": 18, "heightMeters": 12}},
+                },
+                {
+                    "glb_path": str(g1),
+                    "parcel_id": "PENDING-2",
+                    "land_name": "Beta Plot",
+                    "title": "Beta Model",
+                    "claim": {"lat": 37.752, "lng": -122.431, "customName": "Beta Plot", "volume": {"widthMeters": 18, "depthMeters": 18, "heightMeters": 12}},
+                },
+                {
+                    "glb_path": str(g2),
+                    "parcel_id": "GLAND-DEMO5003",
+                    "land_name": "Gamma Plot",
+                    "title": "Gamma Model",
+                    "claim": {"lat": 37.753, "lng": -122.431, "customName": "Gamma Plot", "volume": {"widthMeters": 18, "depthMeters": 18, "heightMeters": 12}},
+                },
+            ]
+            with (
+                patch.object(sb, "send_photo", return_value={"ok": True, "result": {"message_id": 888}}),
+                patch.object(sb, "send_telegram", return_value={"ok": True, "result": {"message_id": 889}}),
+            ):
+                created = sb.create_review_batch(
+                    parcel_id="",
+                    land_name="Multi-Land Line",
+                    batch_title="Three-Land Drop",
+                    items=items,
+                    render_pbr=False,
+                    send_tg=True,
+                    state_dir=sdir,
+                )
+            self.assertTrue(created["ok"], created)
+            bid = created["batch_id"]
+            batch = created["batch"]
+
+            # Hub card surfaces direct 1-tap `spl:btgo:<bid>:a:all` button + multi-land summary
+            htxt, hrows = sb.format_batch_hub_card(batch)
+            self.assertIn("3 lands (3 auto-claimed sequentially)", htxt)
+            self.assertIn("One-tap self-sign", htxt)
+            cbs = [b.get("callback_data", "") for r in hrows for b in r]
+            self.assertIn(f"spl:btgo:{bid}:a:all", cbs)
+            self.assertIn(f"spl:btaa:{bid}:h", cbs)
+            self.assertTrue(any(c.startswith(f"spl:btrv:{bid}:") for c in cbs))
+
+            # Execute 1-tap Approve & Place All in live gateway context: claim -> place -> claim(429->ok, dynamic pid) -> place -> claim(409) -> place
+            events: list[str] = []
+            beta_attempts = {"n": 0}
+
+            def _fake_claim(tool, args, **kw):
+                self.assertEqual(tool, "claim_land")
+                cname = args.get("customName")
+                if cname == "Alpha Plot":
+                    events.append("claim:Alpha")
+                    return {"ok": True, "data": {"claimed": True, "parcelId": "GLAND-DEMO5001"}}
+                if cname == "Beta Plot":
+                    beta_attempts["n"] += 1
+                    events.append(f"claim:Beta:{beta_attempts['n']}")
+                    if beta_attempts["n"] == 1:
+                        return {"ok": False, "http_status": 429, "error": "Slot unlock propagating"}
+                    return {"ok": True, "data": {"claimed": True, "parcelId": "GLAND-DEMO5002"}}
+                events.append("claim:Gamma:409")
+                return {"ok": False, "http_status": 409, "error": "Parcel already claimed"}
+
+            def _fake_place(tool, args, **kw):
+                self.assertIn(tool, ("load_3d_model_on_land", "put_sculpture_on_land"))
+                events.append(f"place:{args['title']}@{args['parcelId']}")
+                return {"ok": True, "data": {"status": "executed_by_agent", "sculptureId": f"sc_{args['parcelId']}"}}
+
+            gw_env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_KERNEL_", "HERMES_RPC_"))}
+            gw_env["HERMES_AGENT"] = "true"
+            fake_gw = types.ModuleType("gateway.run")
+            with (
+                patch.dict(os.environ, gw_env, clear=True),
+                patch.dict(sys.modules, {"gateway.run": fake_gw}),
+                patch.object(sb, "call_mcp_tool", side_effect=_fake_claim),
+                patch("spray_http.call_mcp_tool", side_effect=_fake_place),
+            ):
+                secret = sm.register_inline_ui_gate(_DummyTgApp())
+                with sm.human_inline_button_context(secret):
+                    pub = sb.publish_approved_batch(
+                        bid,
+                        mode="agent",
+                        approve_all_first=True,
+                        pace_s=0.0,
+                        state_dir=sdir,
+                    )
+            self.assertTrue(pub["ok"], pub)
+            self.assertEqual(pub["live"], 3)
+            self.assertEqual(pub["claimed"], 2)  # Alpha + Beta newly claimed; Gamma already claimed (409)
+            self.assertEqual(pub["failed"], 0)
+            self.assertEqual(
+                events,
+                [
+                    "claim:Alpha",
+                    "place:Alpha Model@GLAND-DEMO5001",
+                    "claim:Beta:1",
+                    "claim:Beta:2",
+                    "place:Beta Model@GLAND-DEMO5002",
+                    "claim:Gamma:409",
+                    "place:Gamma Model@GLAND-DEMO5003",
+                ],
+            )
+            self.assertIn("https://spray.land/?land=GLAND-DEMO5001", pub["card"])
+            self.assertIn("https://spray.land/?land=GLAND-DEMO5002", pub["card"])
+            self.assertIn("https://spray.land/?land=GLAND-DEMO5003", pub["card"])
+
 
 if __name__ == "__main__":
     unittest.main()

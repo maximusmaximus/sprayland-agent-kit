@@ -56,8 +56,8 @@ Never call `load_3d_model_on_land`, `put_sculpture_on_land`, `batch_build_land`,
   `python3 ~/sprayland-agent-kit/bin/spray_models3d.py preview-sign --front "<front.png>" --parcel "<parcelId>" --title "<title>" --height 4.68 --width 3.66 --yaw 180 --offset "0,57.78,-0.13"`
 - Audit UV orientation & render real 3-view 3D preview of any local `.glb` file before placing:
   `python3 ~/sprayland-agent-kit/bin/spray_models3d.py preview-glb --glb "<model.glb>" --parcel "<parcelId>" --title "<title>" --yaw 0`
-- Stage a **multi-model or multi-land batch** (2+ models; items may include per-item `parcel_id` and `land_name`) for mandatory user Telegram button review (**Review Each (1 by 1)** or **Approve All** — sends preview sheet photos FIRST, aborts without posting buttons if upload fails, and publishes ZERO models until the user taps a button!):
-  `python3 ~/sprayland-agent-kit/bin/spray_batch.py create --manifest "<items.json>" --parcel "<parcelId>" --land-name "<Land Name>" --title "<Batch Title>"`
+- Stage a **multi-model or multi-land batch** (2+ models across 1 or many lands — ALWAYS use this instead of looping `preview-glb` one-by-one! Each item supports optional `parcel_id`, `land_name`, and `claim: {parcelId, lat, lng, customName, description, volume}` so sequential starter-slot claims + agent self-signed placements all run automatically after **ONE** tap on **`⚡ Approve & Place All`** — zero per-model permission prompts!):
+  `python3 ~/sprayland-agent-kit/bin/spray_batch.py create --manifest "<items.json>" --title "<Batch Title>"`
 - Reject & discard preview:
   `python3 ~/sprayland-agent-kit/bin/spray_models3d.py reject --draft "<draft_id>"`
 

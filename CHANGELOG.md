@@ -2,6 +2,14 @@
 
 All notable changes to `sprayland-agent-kit` are documented here.
 
+## [1.0.2] - 2026-12-12
+
+### Added
+- **One-Tap Batch Self-Sign & Sequential Auto-Claim (`spray_batch.py`):** Added optional per-item `"claim"` support (`parcelId`, `lat`, `lng`, `customName`, `description`, `volume`) so multi-land batches claim each land right before placing its approved model (handling sequential Desktop starter-slot unlocks with automatic `429` retry, `409` already-claimed skip, and dynamic returned `parcelId` re-binding).
+- **Direct 1-Tap `⚡ Approve & Place All (N)` Button:** Placed a direct 1-tap agent self-sign button (`spl:btgo:<bid>:a:all`) on Row 1 of the batch hub card so users approve an entire multi-model / multi-land batch once with zero per-model permission prompts, plus per-land labels on contact sheets and clickable live links in the final summary.
+- **Automatic Batch Burst Detection (`spray_models3d.py`):** Detects when 2+ separate single previews are staged within 15 minutes and emits `batch_detected: true` + `batch_hint` steering agents straight to `spray_batch.py create`.
+- **Regression Tests:** Expanded `tests/test_preview_before_place_gate.py` to 50 passing tests covering burst detection, 1-tap hub buttons, sequential auto-claim (`429` retry + `409` skip + dynamic `parcelId`), and multi-land summary links.
+
 ## [1.0.1] - 2026-12-09
 
 ### Security & Reliability
