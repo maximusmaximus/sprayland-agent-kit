@@ -2,6 +2,14 @@
 
 All notable changes to `sprayland-agent-kit` are documented here.
 
+## [1.0.5] - 2026-12-15
+
+### Fixed & Updated
+- **Perpendicular `dz` Overlap Clearance (`spray_validate.py`):** Upgraded `_self_heal_args_from_error()` and `submit_mcp_with_self_heal()` (`max_retries=6`) to track the base anchor origin and step laterally along perpendicular `±dz` (`±2.8m`, `±6.0m`, then diagonals) whenever inward `dx` still intersects a wide span (such as a banner or prop ring).
+- **Resilient Boot Auto-Resume Readiness Loop (`sprayland-inline`):** Replaced the single fixed startup delay with a 16-step readiness wait loop (3s initial + 2.5s retry interval, up to ~40s) so multi-bot gateway restarts never race slow Telegram polling initialization.
+- **SPRAY.LAND Upstream Tool Catalog Sync (#8):** Updated `docs/TOOLS.md` and `docs/data/sprayland-catalog.json` to **68 MCP tools** (+4 new analytics & recommendation tools: `query_activity_analytics`, `query_land_objects_analytics`, `query_lands_analytics`, `recommend_land_spots`) and 5 SHA-256-verified official skills.
+- **Tests:** Expanded `tests/test_preview_before_place_gate.py` to **53/53 passing**.
+
 ## [1.0.4] - 2026-12-15
 
 ### Added & Improved

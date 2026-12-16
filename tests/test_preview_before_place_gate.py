@@ -635,6 +635,39 @@ class TestPreviewBeforePlaceGate(unittest.TestCase):
             self.assertIn("3/3", toast)
             self.assertEqual(sb.list_resumable_batches(state_dir=sdir), [])
 
+    def test_overlap_nudger_steps_perpendicular_dz_around_wide_banner(self) -> None:
+        """When inward dx still intersects a wide span (e.g. a banner), self-healer steps laterally in dz from base anchor."""
+        import spray_validate as sv
+
+        tried: list[tuple[float, float]] = []
+
+        def _banner_collision(_tool, args, **_kw):
+            anc = args.get("anchorOffset") or {}
+            dx = float(anc.get("dx", 0.0))
+            dz = float(anc.get("dz", 0.0))
+            tried.append((dx, dz))
+            # Banner spans X=[-56.3..+56.3], Z=[-0.6..+0.6]; pole has half-depth 1.5m -> collides whenever |dz| < 2.1m
+            if abs(dx) <= 57.8 and abs(dz) < 2.1:
+                return {"ok": False, "http_status": 409, "error": "Model overlaps existing sculpture."}
+            return {"ok": True, "data": {"sculptureId": "sc_pole_cleared"}}
+
+        res = sv.submit_mcp_with_self_heal(
+            "load_3d_model_on_land",
+            {
+                "parcelId": "GLAND-DEMO7002",
+                "title": "West Pole",
+                "description": "Tall polished steel pole standing beside the west edge of the banner.",
+                "anchorOffset": {"dx": -56.0, "dy": 0.0, "dz": 0.0, "yaw": 0.0, "scale": 1.0},
+            },
+            call_fn=_banner_collision,
+            mode="agent",
+        )
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(tried[0], (-56.0, 0.0))
+        self.assertEqual(tried[1], (-54.2, 0.0))
+        # Third attempt returns to original X=-56.0 and steps cleanly forward along dz=+2.8m to clear the banner!
+        self.assertEqual(tried[2], (-56.0, 2.8))
+
 
 if __name__ == "__main__":
     unittest.main()

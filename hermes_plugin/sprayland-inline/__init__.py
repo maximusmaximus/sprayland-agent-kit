@@ -1913,18 +1913,23 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
         """On bot startup, seamlessly auto-resume interrupted batches or offer 1-tap Resume cards."""
         global _BOOT_RESUME_STARTED
         try:
-            await asyncio.sleep(6.0)
-            # Ignore abandoned apps rebuilt during transient connect retries
-            if getattr(adapter, "_app", app) is not app:
-                return
-            bot_username = str(getattr(app.bot, "username", "") or "").lower()
-            if not bot_username:
+            bot_username = ""
+            for _wait_i in range(16):
+                await asyncio.sleep(3.0 if _wait_i == 0 else 2.5)
+                # Ignore abandoned apps rebuilt during transient connect retries
+                if getattr(adapter, "_app", app) is not app:
+                    return
+                bot_username = str(getattr(app.bot, "username", "") or "").lower()
+                if bot_username:
+                    break
                 try:
                     me = await app.bot.get_me()
                     bot_username = str(getattr(me, "username", "") or "").lower()
+                    if bot_username:
+                        break
                 except Exception:
-                    return
-            if not _matches_configured_bot(bot_username):
+                    continue
+            if not bot_username or not _matches_configured_bot(bot_username):
                 return
             if _BOOT_RESUME_STARTED:
                 return

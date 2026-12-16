@@ -295,6 +295,9 @@ def _self_heal_args_from_error(
     args: Dict[str, Any],
     res: Dict[str, Any],
     attempt: int,
+    *,
+    base_anchor: Optional[Dict[str, Any]] = None,
+    overlap_attempt: Optional[int] = None,
 ) -> Tuple[bool, Dict[str, Any], str]:
     """
     Inspect a failed SPRAY.LAND submission response and repair recoverable policy/bounds errors.
@@ -379,22 +382,34 @@ def _self_heal_args_from_error(
             updated["modelScale"] = safe_scale
             return True, updated, f"Auto-scaled modelScale {cur_scale:g}x -> {safe_scale:g}x to fit parcel bounds"
 
-    # 6. 409 Overlap with existing artwork -> nudge anchorOffset onto nearby open spot
+    # 6. 409 Overlap with existing artwork -> nudge anchorOffset along inward X, then perpendicular +/-Z and diagonals
     if ("overlap" in low or "collid" in low or "already occupied" in low) and tool_name in ("load_3d_model_on_land", "put_sculpture_on_land"):
         anc = dict(updated.get("anchorOffset") or {"x": 0.0, "y": 0.0, "z": 0.0})
         use_d_keys = any(k in anc for k in ("dx", "dy", "dz"))
         xk, yk, zk = ("dx", "dy", "dz") if use_d_keys else ("x", "y", "z")
-        cx = float(anc.get(xk, 0.0) or 0.0)
-        cy = float(anc.get(yk, 0.0) or 0.0)
-        cz = float(anc.get(zk, 0.0) or 0.0)
-        # Prefer nudging inward toward parcel center first when placed near an outer edge
-        sx = -1.0 if cx > 2.0 else 1.0
-        sz = -1.0 if cz > 2.0 else 1.0
-        offsets = [(1.8 * sx, 0.0), (0.0, 1.8 * sz), (-1.8 * sx, 0.0), (0.0, -1.8 * sz)]
-        step_x, step_z = offsets[min(attempt, len(offsets) - 1)]
-        nx = round(cx + step_x, 2)
-        ny = round(cy, 2)
-        nz = round(cz + step_z, 2)
+        origin = base_anchor if isinstance(base_anchor, dict) else anc
+        ox = float(origin.get(xk, anc.get(xk, 0.0)) or 0.0)
+        oy = float(origin.get(yk, anc.get(yk, 0.0)) or 0.0)
+        oz = float(origin.get(zk, anc.get(zk, 0.0)) or 0.0)
+        # Prefer nudging inward toward parcel center first, then stepping forward/back in Z to clear wide spans (e.g. banners)
+        sx = -1.0 if ox > 2.0 else 1.0
+        sz = -1.0 if oz > 2.0 else 1.0
+        offsets = [
+            (1.8 * sx, 0.0),
+            (0.0, 2.8 * sz),
+            (0.0, -2.8 * sz),
+            (0.0, 6.0 * sz),
+            (0.0, -6.0 * sz),
+            (4.0 * sx, 3.6 * sz),
+            (4.0 * sx, -3.6 * sz),
+        ]
+        ov_idx = attempt if overlap_attempt is None else int(overlap_attempt)
+        if ov_idx >= len(offsets):
+            return False, updated, ""
+        step_x, step_z = offsets[ov_idx]
+        nx = round(ox + step_x, 2)
+        ny = round(oy, 2)
+        nz = round(oz + step_z, 2)
         anc[xk] = nx
         anc[yk] = ny
         anc[zk] = nz
@@ -418,7 +433,7 @@ def submit_mcp_with_self_heal(
     mode: str = "hybrid",
     state_dir: Optional[Path] = None,
     timeout: float = 60.0,
-    max_retries: int = 3,
+    max_retries: int = 6,
     allow_duplicate: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -431,6 +446,8 @@ def submit_mcp_with_self_heal(
         call_fn = call_mcp_tool
 
     cur_args, adjustments = sanitize_mcp_submission_args(tool_name, args)
+    base_anchor = dict(cur_args["anchorOffset"]) if isinstance(cur_args.get("anchorOffset"), dict) else None
+    overlap_attempts = 0
     last_res: Dict[str, Any] = {"ok": False, "error": "No submission attempt executed."}
 
     for attempt in range(max_retries + 1):
@@ -454,7 +471,18 @@ def submit_mcp_with_self_heal(
         if attempt >= max_retries:
             break
         try:
-            healed, next_args, note = _self_heal_args_from_error(tool_name, cur_args, res, attempt)
+            err_low = str(res.get("error") or "").lower()
+            is_overlap_err = ("overlap" in err_low or "collid" in err_low or "already occupied" in err_low)
+            healed, next_args, note = _self_heal_args_from_error(
+                tool_name,
+                cur_args,
+                res,
+                attempt,
+                base_anchor=base_anchor,
+                overlap_attempt=overlap_attempts if is_overlap_err else None,
+            )
+            if healed and is_overlap_err:
+                overlap_attempts += 1
         except Exception:
             break
         if not healed:
