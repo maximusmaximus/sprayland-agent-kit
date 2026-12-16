@@ -2,6 +2,14 @@
 
 All notable changes to `sprayland-agent-kit` are documented here.
 
+## [1.0.3] - 2026-12-15
+
+### Fixed & Improved
+- **Fixed `KeyError: 'y'` on Overlap Nudge (`spray_validate.py`):** `_self_heal_args_from_error()` now supports both `dx/dy/dz` and `x/y/z` `anchorOffset` schemas cleanly, nudges edge models inward toward parcel center first, and wraps internal retry heuristics defensively so a nudge can never crash a placement.
+- **Plain-English Error Reporting & Recovery Options (`spray_validate.py`, `spray_batch.py`, `sprayland-inline`):** Added `format_user_error()` and `build_batch_error_recovery_card()` so raw exceptions (like `'y'` or `KeyError`) never reach Telegram — every error explains what happened in everyday English, shows saved progress, and attaches actionable recovery buttons (`▶️ Retry & Continue`, `⏭️ Skip Failed`, `🔍 Inspect Failed`, alternate placement mode `⚡ Try Instant` / `✅ Try Sign as Me`, `📋 Summary`, and `🔗 Open Land`).
+- **Per-Item Batch Failure Isolation (`spray_batch.py`):** Unexpected per-item errors no longer abort an entire batch or leave it stuck in `"publishing"` status; remaining approved models continue placing (pausing cleanly after 3 consecutive failures) and `skip_failed_items()` / `spl:btsf` + `spl:btfl` callbacks let users skip or inspect problem items in 1 tap.
+- **Tests:** Expanded `tests/test_preview_before_place_gate.py` to **51/51 passing**.
+
 ## [1.0.2] - 2026-12-12
 
 ### Added
