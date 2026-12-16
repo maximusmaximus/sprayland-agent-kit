@@ -2,6 +2,14 @@
 
 All notable changes to `sprayland-agent-kit` are documented here.
 
+## [1.0.4] - 2026-12-15
+
+### Added & Improved
+- **Live Telegram Pop-Up Status Pill (`spray_batch.py`, `sprayland-inline`):** Added native Telegram Bot API 9.5 floating streaming status pills (`send_message_draft` + 4.5s keepalive heartbeat + `typing` indicator) across batch publishing, single-model placements, and 3D concept/model builds, updating on every phase (`starting`, `claiming`, `placing`, 3s pacing countdown, `retrying`, `done_item`, `failed_item`) with a visual progress bar and ETA, then cleanly dismissing via the final result card.
+- **Interactive `📊 Live Status` Toast Pill (`spl:btinfo:<batch_id>`):** Added a 1-tap `📊 Live Status` button next to `🛑 Stop Publishing` (and upgraded duplicate `btgo` taps) so Telegram displays a native pop-up toast with live placed count, active model name, remaining count, and ETA.
+- **Seamless Midpoint Batch Resume (`spray_batch.py`, `spray_resume.py`, `sprayland-inline`):** Interrupted or paused batches automatically skip already `placed`/`submitted` items, display full-batch coordinates (e.g., `#2 of 23 · 1 already placed`), persist `live_state` + `chat_id`, surface 1-tap `format_batch_resume_card()` cards on offline catch-up, and auto-resume interrupted mid-flight batches on gateway restart.
+- **Tests:** Expanded `tests/test_preview_before_place_gate.py` to **52/52 passing**.
+
 ## [1.0.3] - 2026-12-15
 
 ### Fixed & Improved

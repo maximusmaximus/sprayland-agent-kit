@@ -524,6 +524,117 @@ class TestPreviewBeforePlaceGate(unittest.TestCase):
             self.assertIn("Options:", rcard)
             self.assertTrue(len(rrows) >= 2)
 
+    def test_midpoint_resume_and_live_status_pill(self) -> None:
+        """Interrupted/paused batches must resume right where they left off and push live pop-up pill status."""
+        with tempfile.TemporaryDirectory() as td:
+            sdir = Path(td)
+            g0 = _write_sample_rocket(sdir / "r0.glb", 0)
+            g1 = _write_sample_rocket(sdir / "r1.glb", 1)
+            g2 = _write_sample_rocket(sdir / "r2.glb", 2)
+            created = sb.create_review_batch(
+                parcel_id="GLAND-DEMO7001",
+                land_name="Harbor Walk",
+                batch_title="Harbor Lanterns",
+                items=[
+                    {"glb_path": str(g0), "title": "Lantern One"},
+                    {"glb_path": str(g1), "title": "Lantern Two"},
+                    {"glb_path": str(g2), "title": "Lantern Three"},
+                ],
+                render_pbr=False,
+                send_tg=False,
+                state_dir=sdir,
+            )
+            bid = created["batch_id"]
+            b = sb.load_batch(bid, sdir)
+            assert b is not None
+            # Simulate an interrupted batch: item 0 already placed, items 1 & 2 approved, interrupted mid-publish
+            b["items"][0]["decision"] = "placed"
+            b["items"][1]["decision"] = "approved"
+            b["items"][2]["decision"] = "approved"
+            b["status"] = "publishing"
+            b["publish_mode"] = "agent"
+            sb.save_batch(b, sdir)
+
+            resumable = sb.list_resumable_batches(state_dir=sdir)
+            self.assertEqual(len(resumable), 1)
+            entry = resumable[0]
+            self.assertEqual(entry["batch_id"], bid)
+            self.assertTrue(entry["was_interrupted"])
+            self.assertEqual(entry["done"], 1)
+            self.assertEqual(entry["remaining"], 2)
+            self.assertEqual(entry["next_num"], 2)
+            self.assertEqual(entry["next_title"], "Lantern Two")
+
+            rcard, rrows = sb.format_batch_resume_card(b)
+            self.assertIn("1/3", rcard)
+            self.assertIn("#2 of 3 (Lantern Two)", rcard)
+            rcbs = [btn.get("callback_data", "") for row in rrows for btn in row]
+            self.assertIn(f"spl:btgo:{bid}:a", rcbs)
+            self.assertIn(f"spl:btgo:{bid}:h", rcbs)
+
+            placed_titles: list[str] = []
+            pills: list[str] = []
+            progress_updates: list[tuple[str, list]] = []
+
+            def _fake_place(draft_id, **_kw):
+                d = sm.load_draft(draft_id, sdir)
+                placed_titles.append(str((d.get("place_params") or {}).get("title") or ""))
+                return {"ok": True, "parcelId": "GLAND-DEMO7001", "requiresConfirmation": False}
+
+            gw_env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_KERNEL_", "HERMES_RPC_"))}
+            gw_env["HERMES_AGENT"] = "true"
+            fake_gw = types.ModuleType("gateway.run")
+            with (
+                patch.dict(os.environ, gw_env, clear=True),
+                patch.dict(sys.modules, {"gateway.run": fake_gw}),
+                patch.object(sb, "approve_and_place_draft", side_effect=_fake_place),
+            ):
+                secret = sm.register_inline_ui_gate(_DummyTgApp())
+                with sm.human_inline_button_context(secret):
+                    pub = sb.publish_approved_batch(
+                        bid,
+                        mode="agent",
+                        approve_all_first=False,
+                        pace_s=0.0,
+                        progress_cb=lambda txt, rows: progress_updates.append((txt, rows)),
+                        pill_cb=lambda ptxt: pills.append(ptxt),
+                        chat_id="999000111",
+                        state_dir=sdir,
+                    )
+
+            self.assertTrue(pub["ok"], pub)
+            # Item 0 MUST be skipped (never re-placed!)
+            self.assertEqual(placed_titles, ["Lantern Two", "Lantern Three"])
+            self.assertEqual(pub["already_done"], 1)
+            self.assertEqual(pub["live"], 2)
+            self.assertEqual(pub["total_done"], 3)
+            self.assertEqual(pub["remaining"], 0)
+            self.assertIn("Resumed cleanly after 1 already placed", pub["card"])
+            self.assertIn("3/3 (100%)", pub["card"])
+
+            # Live pop-up pill updates must reflect starting/placing/done with full-batch counts
+            self.assertGreaterEqual(len(pills), 4)
+            self.assertIn("Resuming from #2 of 3", pills[0])
+            self.assertTrue(any("Placing #2 of 3: Lantern Two" in p for p in pills))
+            self.assertTrue(any("Placing #3 of 3: Lantern Three" in p for p in pills))
+
+            # Progress card rows must include Live Status toast pill button + Stop button
+            self.assertTrue(progress_updates)
+            live_cbs = [btn.get("callback_data", "") for row in progress_updates[0][1] for btn in row]
+            self.assertIn(f"spl:btinfo:{bid}", live_cbs)
+            self.assertIn(f"spl:btst:{bid}", live_cbs)
+
+            # Completed batch persists chat_id & live_state, formats crisp toast <= 185 chars, and leaves resumable list
+            done_b = sb.load_batch(bid, sdir)
+            assert done_b is not None
+            self.assertEqual(done_b["status"], "completed")
+            self.assertEqual(done_b["chat_id"], "999000111")
+            self.assertIsInstance(done_b.get("live_state"), dict)
+            toast = sb.format_live_toast_text(done_b)
+            self.assertLessEqual(len(toast), 185)
+            self.assertIn("3/3", toast)
+            self.assertEqual(sb.list_resumable_batches(state_dir=sdir), [])
+
 
 if __name__ == "__main__":
     unittest.main()

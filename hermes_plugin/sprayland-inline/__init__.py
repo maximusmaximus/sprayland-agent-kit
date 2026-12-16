@@ -15,10 +15,12 @@ import logging
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
+_BOOT_RESUME_STARTED = False
 
 _GLP_RE = re.compile(r"^\s*(GLP-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4})\s*$", re.IGNORECASE)
 _TARGET_CMD_RE = re.compile(r"^\s*/target(?:@[A-Za-z0-9_]+)?(?:\s+(.+))?\s*$", re.IGNORECASE)
@@ -158,6 +160,268 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
     except Exception as exc:
         logger.warning("[sprayland-inline] inline UI gate not bound: %s", exc)
     _active_batch_tasks: Dict[str, Any] = {}
+    _active_batch_meta: Dict[str, Dict[str, Any]] = {}
+
+    def _next_draft_id() -> int:
+        return (int(time.time() * 1000) % 1_900_000_000) + 1
+
+    async def _push_status_pill(bot: Any, cid: int, draft_id: int, text: str) -> bool:
+        """Push live progress to Telegram's native floating status pill (sendMessageDraft + typing)."""
+        pushed = False
+        try:
+            if int(cid) > 0 and hasattr(bot, "send_message_draft"):
+                await bot.send_message_draft(
+                    chat_id=int(cid),
+                    draft_id=int(draft_id),
+                    text=str(text)[:4000],
+                )
+                pushed = True
+        except Exception as exc:
+            logger.debug("[sprayland-inline] send_message_draft unavailable/skipped: %s", exc)
+        try:
+            await bot.send_chat_action(chat_id=int(cid), action="typing")
+        except Exception:
+            pass
+        return pushed
+
+    async def _finalize_pill_card(bot: Any, cid: int, status_msg: Any, text: str, markup: Any = None) -> None:
+        """Send final result as a fresh message (dismissing Telegram's draft pill) and clean up temp status_msg."""
+        try:
+            await bot.send_message(
+                chat_id=cid,
+                text=text,
+                reply_markup=markup,
+                disable_web_page_preview=True,
+            )
+            if status_msg is not None:
+                try:
+                    await status_msg.delete()
+                except Exception:
+                    pass
+            return
+        except Exception:
+            pass
+        if status_msg is not None:
+            try:
+                await status_msg.edit_text(
+                    text=text,
+                    reply_markup=markup,
+                    disable_web_page_preview=True,
+                )
+            except Exception:
+                pass
+
+    async def _run_with_live_pill(bot: Any, cid: int, pill_text: str, fn: Any, *args: Any, **kwargs: Any) -> Any:
+        """Run a blocking callable in a thread while keeping Telegram's floating pop-up status pill alive."""
+        draft_id = _next_draft_id()
+        await _push_status_pill(bot, cid, draft_id, pill_text)
+
+        async def _keepalive() -> None:
+            try:
+                while True:
+                    await asyncio.sleep(4.5)
+                    await _push_status_pill(bot, cid, draft_id, pill_text)
+            except asyncio.CancelledError:
+                return
+
+        ka_task = asyncio.create_task(_keepalive())
+        try:
+            return await asyncio.to_thread(fn, *args, **kwargs)
+        finally:
+            ka_task.cancel()
+            try:
+                await ka_task
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
+
+    async def _launch_batch_publish(
+        bot: Any,
+        cid: int,
+        bid: str,
+        mcode: str,
+        approve_all_flag: bool,
+        *,
+        resumed: bool = False,
+    ) -> bool:
+        from spray_batch import (
+            batch_counts,
+            build_batch_error_recovery_card,
+            format_live_pill_text,
+            format_progress_bar,
+            load_batch,
+            publish_approved_batch,
+            save_batch,
+        )
+        from spray_models3d import human_inline_button_context
+
+        existing_task = _active_batch_tasks.get(bid)
+        if existing_task and not existing_task.done():
+            meta = _active_batch_meta.get(bid)
+            if meta:
+                await _push_status_pill(bot, cid, int(meta["draft_id"]), str(meta.get("pill_text") or "🚀 Publishing..."))
+            return False
+
+        batch_obj = await asyncio.to_thread(load_batch, bid)
+        if not batch_obj:
+            return False
+
+        c = batch_counts(batch_obj)
+        already_done = c["placed"] + c["submitted"]
+        total_n = max(1, c["total"])
+        rem_n = (c["pending"] + c["skipped"] + c["approved"] + c["failed"]) if approve_all_flag else (c["approved"] + c["failed"])
+        next_num = already_done + 1
+        next_title = "next model"
+        for idx_i, it_i in enumerate(batch_obj.get("items") or []):
+            dec_i = it_i.get("decision")
+            if (approve_all_flag and dec_i in ("pending", "skipped", "approved", "failed")) or (
+                not approve_all_flag and dec_i in ("approved", "failed")
+            ):
+                next_num = idx_i + 1
+                next_title = str(it_i.get("title") or f"Model {next_num}")
+                break
+
+        initial_pill = format_live_pill_text(
+            batch_obj,
+            phase="starting",
+            item_title=next_title,
+            item_num=next_num,
+            done_total=already_done,
+            remaining=rem_n,
+            resumed_from=already_done,
+        )
+        live_mk = _to_ptb_markup([[
+            {"text": "📊 Live Status", "callback_data": f"spl:btinfo:{bid}"},
+            {"text": "🛑 Stop Publishing", "callback_data": f"spl:btst:{bid}"},
+        ]])
+        is_resume_run = resumed or (already_done > 0)
+        start_hdr = (
+            f"🔄 Resuming {batch_obj.get('title', 'your batch')} ({batch_obj.get('land_name', 'your land')})\n"
+            f"• Progress: {format_progress_bar(already_done, total_n)}\n"
+            f"• Picking up at #{next_num} of {total_n} ({next_title}) · {already_done} already placed"
+            if is_resume_run
+            else (
+                f"🚀 Publishing {batch_obj.get('title', 'your batch')} to {batch_obj.get('land_name', 'your land')}...\n"
+                f"• Progress: {format_progress_bar(already_done, total_n)}\n"
+                f"• Starting with #{next_num} of {total_n} ({next_title})"
+            )
+        )
+        status_msg = await bot.send_message(
+            chat_id=cid,
+            text=start_hdr,
+            reply_markup=live_mk,
+            disable_web_page_preview=True,
+        )
+
+        draft_id = _next_draft_id()
+        meta: Dict[str, Any] = {
+            "chat_id": cid,
+            "draft_id": draft_id,
+            "pill_text": initial_pill,
+            "last_push": time.monotonic(),
+        }
+        _active_batch_meta[bid] = meta
+        await _push_status_pill(bot, cid, draft_id, initial_pill)
+        loop = asyncio.get_running_loop()
+
+        def _progress_cb(ptxt: str, prows: List[List[Dict[str, str]]]) -> None:
+            async def _upd() -> None:
+                try:
+                    await status_msg.edit_text(
+                        text=ptxt,
+                        reply_markup=_to_ptb_markup(prows),
+                        disable_web_page_preview=True,
+                    )
+                except Exception:
+                    pass
+
+            loop.call_soon_threadsafe(lambda: asyncio.create_task(_upd()))
+
+        def _pill_cb(pill_txt: str) -> None:
+            meta["pill_text"] = pill_txt
+            now_m = time.monotonic()
+            if (now_m - float(meta.get("last_push") or 0.0)) < 0.8:
+                return
+            meta["last_push"] = now_m
+
+            async def _upd_pill() -> None:
+                await _push_status_pill(bot, cid, draft_id, pill_txt)
+
+            loop.call_soon_threadsafe(lambda: asyncio.create_task(_upd_pill()))
+
+        def _run_pub() -> Dict[str, Any]:
+            with human_inline_button_context(_inline_gate_secret):
+                return publish_approved_batch(
+                    bid,
+                    mode="agent" if mcode == "a" else "hybrid",
+                    approve_all_first=approve_all_flag,
+                    progress_cb=_progress_cb,
+                    pill_cb=_pill_cb,
+                    chat_id=str(cid),
+                )
+
+        async def _pill_keepalive() -> None:
+            try:
+                while True:
+                    await asyncio.sleep(4.5)
+                    cur_txt = str(meta.get("pill_text") or "")
+                    if cur_txt:
+                        meta["last_push"] = time.monotonic()
+                        await _push_status_pill(bot, cid, draft_id, cur_txt)
+            except asyncio.CancelledError:
+                return
+
+        async def _bg_job() -> None:
+            ka_task = asyncio.create_task(_pill_keepalive())
+            try:
+                res_p = await asyncio.to_thread(_run_pub)
+                ka_task.cancel()
+                try:
+                    await ka_task
+                except asyncio.CancelledError:
+                    pass
+                if res_p.get("card"):
+                    ftxt = res_p["card"]
+                    frows = res_p.get("inline_rows") or []
+                else:
+                    latest_b = await asyncio.to_thread(load_batch, bid)
+                    ftxt, frows = build_batch_error_recovery_card(
+                        latest_b,
+                        res_p.get("error") or "Publishing paused",
+                        batch_id=bid,
+                        mode="agent" if mcode == "a" else "hybrid",
+                    )
+                await _finalize_pill_card(bot, cid, status_msg, ftxt, _to_ptb_markup(frows))
+            except Exception as exc:
+                ka_task.cancel()
+                try:
+                    await ka_task
+                except asyncio.CancelledError:
+                    pass
+                logger.warning("[sprayland-inline] batch publish error (%s): %s", bid, exc, exc_info=True)
+                try:
+                    latest_b = await asyncio.to_thread(load_batch, bid)
+                    if latest_b and latest_b.get("status") == "publishing":
+                        latest_b["status"] = "paused"
+                        await asyncio.to_thread(save_batch, latest_b)
+                    etxt, erows = build_batch_error_recovery_card(
+                        latest_b,
+                        exc,
+                        batch_id=bid,
+                        mode="agent" if mcode == "a" else "hybrid",
+                    )
+                    await _finalize_pill_card(bot, cid, status_msg, etxt, _to_ptb_markup(erows))
+                except Exception:
+                    pass
+            finally:
+                if not ka_task.done():
+                    ka_task.cancel()
+                _active_batch_tasks.pop(bid, None)
+                _active_batch_meta.pop(bid, None)
+
+        _active_batch_tasks[bid] = asyncio.create_task(_bg_job())
+        return True
 
     async def _send_batch_item_photo(bot: Any, cid: int, batch_obj: Dict[str, Any], item_idx: int) -> None:
         from spray_batch import format_item_review_card
@@ -322,7 +586,10 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                 )
                 from spray_director import create_concept_preview
 
-                res = await asyncio.to_thread(
+                res = await _run_with_live_pill(
+                    context.bot,
+                    chat_id,
+                    "🎨 Sketching your rough concept preview...",
                     create_concept_preview,
                     parcel_id=arg1,
                     vibe_key=vibe,
@@ -330,14 +597,18 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                     mode="hybrid",
                 )
                 if res.get("ok"):
-                    await status_msg.edit_text(
-                        text="✅ Your rough concept preview is ready above — tap Build Full 3D Model, Edit Title / Desc, or Improve Idea More!",
-                        disable_web_page_preview=True,
+                    await _finalize_pill_card(
+                        context.bot,
+                        chat_id,
+                        status_msg,
+                        "✅ Your rough concept preview is ready above — tap Build Full 3D Model, Edit Title / Desc, or Improve Idea More!",
                     )
                 else:
-                    await status_msg.edit_text(
-                        text=f"❌ Couldn't sketch that concept right now: {res.get('error', 'Please try again in a moment.')}",
-                        disable_web_page_preview=True,
+                    await _finalize_pill_card(
+                        context.bot,
+                        chat_id,
+                        status_msg,
+                        f"❌ Couldn't sketch that concept right now: {res.get('error', 'Please try again in a moment.')}",
                     )
                 return
 
@@ -352,16 +623,27 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                     disable_web_page_preview=True,
                 )
 
-                res = await asyncio.to_thread(iterate_concept, arg1, send_tg=True)
+                res = await _run_with_live_pill(
+                    context.bot,
+                    chat_id,
+                    "✨ Upgrading sculptural details & sketching fresh preview...",
+                    iterate_concept,
+                    arg1,
+                    send_tg=True,
+                )
                 if res.get("ok"):
-                    await status_msg.edit_text(
-                        text="✅ Upgraded rough concept preview sent above!",
-                        disable_web_page_preview=True,
+                    await _finalize_pill_card(
+                        context.bot,
+                        chat_id,
+                        status_msg,
+                        "✅ Upgraded rough concept preview sent above!",
                     )
                 else:
-                    await status_msg.edit_text(
-                        text=f"❌ Couldn't improve that concept right now: {res.get('error', 'Please try again.')}",
-                        disable_web_page_preview=True,
+                    await _finalize_pill_card(
+                        context.bot,
+                        chat_id,
+                        status_msg,
+                        f"❌ Couldn't improve that concept right now: {res.get('error', 'Please try again.')}",
                     )
                 return
 
@@ -434,26 +716,37 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                     disable_web_page_preview=True,
                 )
 
-                res = await asyncio.to_thread(build_3d_from_concept, arg1, send_tg=True)
+                res = await _run_with_live_pill(
+                    context.bot,
+                    chat_id,
+                    "🛠️ Sculpting and rendering your 3-angle 3D preview...",
+                    build_3d_from_concept,
+                    arg1,
+                    send_tg=True,
+                )
                 if res.get("ok"):
-                    await status_msg.edit_text(
-                        text="✅ Your 3-angle 3D preview is ready above — tap Approve & Place 3D if you love it!",
-                        disable_web_page_preview=True,
+                    await _finalize_pill_card(
+                        context.bot,
+                        chat_id,
+                        status_msg,
+                        "✅ Your 3-angle 3D preview is ready above — tap Approve & Place 3D if you love it!",
                     )
                 else:
                     from spray_validate import format_user_error
 
                     info = format_user_error(res.get("error") or "3D build failed", context="this 3D build")
-                    await status_msg.edit_text(
-                        text=f"⚠️ Couldn't Build 3D Model Right Now\n• What happened: {info['summary']}\n\n💡 Options: {info['hint']}",
-                        reply_markup=_to_ptb_markup([
+                    await _finalize_pill_card(
+                        context.bot,
+                        chat_id,
+                        status_msg,
+                        f"⚠️ Couldn't Build 3D Model Right Now\n• What happened: {info['summary']}\n\n💡 Options: {info['hint']}",
+                        _to_ptb_markup([
                             [
-                                {"text": "🔁 Retry 3D Build", "callback_data": f"spl:build3d:{arg1}"},
-                                {"text": "✨ Refine Concept", "callback_data": f"spl:imp:{arg1}"},
+                                {"text": "🔁 Retry 3D Build", "callback_data": f"spl:buildc:{arg1}"},
+                                {"text": "✨ Refine Concept", "callback_data": f"spl:imprc:{arg1}"},
                             ],
                             [{"text": "❌ Discard Concept", "callback_data": f"spl:cancelc:{arg1}"}],
                         ]),
-                        disable_web_page_preview=True,
                     )
                 return
 
@@ -573,7 +866,7 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                             force_resubmit=is_resub,
                         )
 
-                res = await asyncio.to_thread(_do_approve_single)
+                res = await _run_with_live_pill(context.bot, chat_id, prog_txt, _do_approve_single)
                 if res.get("ok"):
                     pid = res["parcelId"]
                     req_conf = bool(res.get("requiresConfirmation"))
@@ -586,11 +879,7 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                             await query.message.edit_reply_markup(reply_markup=sub_markup)
                         except Exception:
                             pass
-                    await status_msg.edit_text(
-                        text=res["card"],
-                        reply_markup=sub_markup,
-                        disable_web_page_preview=True,
-                    )
+                    await _finalize_pill_card(context.bot, chat_id, status_msg, res["card"], sub_markup)
                 else:
                     from spray_http import parcel_web_url
                     from spray_validate import format_user_error
@@ -601,20 +890,22 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                         {"text": "🔁 Retry", "callback_data": f"spl:{action}:{arg1}"},
                         {
                             "text": "✅ Try Sign as Me" if is_instant else "⚡ Try Instant",
-                            "callback_data": f"spl:{'apr3d' if is_instant else 'apr3da'}:{arg1}",
+                            "callback_data": f"spl:{'approve3d' if is_instant else 'approveag'}:{arg1}",
                         },
                     ]
                     row2: List[Dict[str, str]] = [{"text": "❌ Discard Preview", "callback_data": f"spl:reject3d:{arg1}"}]
                     if err_pid.startswith("GLAND-"):
                         row2.append({"text": "🔗 Open Land", "url": parcel_web_url(err_pid)})
-                    await status_msg.edit_text(
-                        text=(
+                    await _finalize_pill_card(
+                        context.bot,
+                        chat_id,
+                        status_msg,
+                        (
                             f"⚠️ Could Not Place '{title_lbl}'\n"
                             f"• What happened: {info['summary']}\n"
                             f"\n💡 Options: {info['hint']}"
                         ),
-                        reply_markup=_to_ptb_markup([alt_row, row2]),
-                        disable_web_page_preview=True,
+                        _to_ptb_markup([alt_row, row2]),
                     )
                 return
 
@@ -780,21 +1071,39 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                 await _send_batch_item_photo(context.bot, chat_id, batch_obj, fidx)
                 return
 
+            if action == "btinfo":
+                from spray_batch import format_live_toast_text, load_batch
+
+                batch_obj = await asyncio.to_thread(load_batch, arg1)
+                if not batch_obj:
+                    await query.answer(text="Batch expired.")
+                    return
+                await query.answer(text=format_live_toast_text(batch_obj), show_alert=False)
+                meta = _active_batch_meta.get(arg1)
+                if meta:
+                    pill_txt = str((batch_obj.get("live_state") or {}).get("pill_text") or meta.get("pill_text") or "")
+                    if pill_txt:
+                        await _push_status_pill(context.bot, chat_id, int(meta["draft_id"]), pill_txt)
+                return
+
             if action in ("btgo", "btsf"):
-                from spray_batch import (
-                    build_batch_error_recovery_card,
-                    load_batch,
-                    publish_approved_batch,
-                    save_batch,
-                    skip_failed_items,
-                )
-                from spray_models3d import human_inline_button_context
+                from spray_batch import batch_counts, format_live_toast_text, load_batch, skip_failed_items
 
                 mcode = "a" if arg2 == "a" else "h"
                 approve_all_flag = (action == "btgo" and arg3 == "all")
                 existing_task = _active_batch_tasks.get(arg1)
                 if existing_task and not existing_task.done():
-                    await query.answer(text="⏳ Already publishing this batch!")
+                    cur_b = await asyncio.to_thread(load_batch, arg1)
+                    toast_live = format_live_toast_text(cur_b) if cur_b else "⏳ Already publishing this batch!"
+                    await query.answer(text=toast_live, show_alert=False)
+                    meta = _active_batch_meta.get(arg1)
+                    if meta:
+                        await _push_status_pill(
+                            context.bot,
+                            chat_id,
+                            int(meta["draft_id"]),
+                            str(meta.get("pill_text") or toast_live),
+                        )
                     return
                 if action == "btsf":
                     sk = await asyncio.to_thread(skip_failed_items, arg1)
@@ -803,96 +1112,44 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                         await context.bot.send_message(chat_id=chat_id, text="⚠️ That review batch expired. Ask me to stage a fresh preview.")
                         return
                     batch_obj = sk["batch"]
-                    toast_msg = f"⏭️ Skipped {sk.get('skipped', 0)} failed — publishing {sk.get('remaining', 0)} remaining..."
+                    toast_msg = f"⏭️ Skipped {sk.get('skipped', 0)} failed — resuming {sk.get('remaining', 0)} remaining..."
                 else:
                     batch_obj = await asyncio.to_thread(load_batch, arg1)
-                    toast_msg = "🚀 Starting paced publish to SPRAY.LAND..."
+                    if batch_obj:
+                        bc = batch_counts(batch_obj)
+                        done_prev = bc["placed"] + bc["submitted"]
+                        toast_msg = (
+                            f"🔄 Resuming after {done_prev} placed..."
+                            if done_prev > 0
+                            else "🚀 Starting paced publish to SPRAY.LAND..."
+                        )
+                    else:
+                        toast_msg = "🚀 Starting paced publish to SPRAY.LAND..."
                 if not batch_obj:
                     await query.answer(text="Batch expired.")
                     await context.bot.send_message(chat_id=chat_id, text="⚠️ That review batch expired. Ask me to stage a fresh preview.")
                     return
                 await query.answer(text=toast_msg)
-                stop_mk = _to_ptb_markup([[{"text": "🛑 Stop Publishing", "callback_data": f"spl:btst:{arg1}"}]])
-                status_msg = await context.bot.send_message(
-                    chat_id=chat_id,
-                    text=f"🚀 Publishing {batch_obj.get('title', 'your batch')} to {batch_obj.get('land_name', 'your land')}...\n• Starting safely paced upload now.",
-                    reply_markup=stop_mk,
-                    disable_web_page_preview=True,
+                bc_now = batch_counts(batch_obj)
+                await _launch_batch_publish(
+                    context.bot,
+                    chat_id,
+                    arg1,
+                    mcode,
+                    approve_all_flag,
+                    resumed=(bc_now["placed"] + bc_now["submitted"] > 0),
                 )
-                loop = asyncio.get_running_loop()
-
-                def _progress_cb(ptxt: str, prows: List[List[Dict[str, str]]]) -> None:
-                    async def _upd() -> None:
-                        try:
-                            await status_msg.edit_text(
-                                text=ptxt,
-                                reply_markup=_to_ptb_markup(prows),
-                                disable_web_page_preview=True,
-                            )
-                        except Exception:
-                            pass
-
-                    loop.call_soon_threadsafe(lambda: asyncio.create_task(_upd()))
-
-                def _run_pub() -> Dict[str, Any]:
-                    with human_inline_button_context(_inline_gate_secret):
-                        return publish_approved_batch(
-                            arg1,
-                            mode="agent" if mcode == "a" else "hybrid",
-                            approve_all_first=approve_all_flag,
-                            progress_cb=_progress_cb,
-                        )
-
-                async def _bg_job() -> None:
-                    try:
-                        res_p = await asyncio.to_thread(_run_pub)
-                        if res_p.get("card"):
-                            ftxt = res_p["card"]
-                            frows = res_p.get("inline_rows") or []
-                        else:
-                            latest_b = await asyncio.to_thread(load_batch, arg1)
-                            ftxt, frows = build_batch_error_recovery_card(
-                                latest_b,
-                                res_p.get("error") or "Publishing paused",
-                                batch_id=arg1,
-                                mode="agent" if mcode == "a" else "hybrid",
-                            )
-                        await status_msg.edit_text(
-                            text=ftxt,
-                            reply_markup=_to_ptb_markup(frows),
-                            disable_web_page_preview=True,
-                        )
-                    except Exception as exc:
-                        logger.warning("[sprayland-inline] batch publish error (%s): %s", arg1, exc, exc_info=True)
-                        try:
-                            latest_b = await asyncio.to_thread(load_batch, arg1)
-                            if latest_b and latest_b.get("status") == "publishing":
-                                latest_b["status"] = "paused"
-                                await asyncio.to_thread(save_batch, latest_b)
-                            etxt, erows = build_batch_error_recovery_card(
-                                latest_b,
-                                exc,
-                                batch_id=arg1,
-                                mode="agent" if mcode == "a" else "hybrid",
-                            )
-                            await status_msg.edit_text(
-                                text=etxt,
-                                reply_markup=_to_ptb_markup(erows),
-                                disable_web_page_preview=True,
-                            )
-                        except Exception:
-                            pass
-                    finally:
-                        _active_batch_tasks.pop(arg1, None)
-
-                _active_batch_tasks[arg1] = asyncio.create_task(_bg_job())
                 return
 
             if action == "btst":
                 from spray_batch import request_stop_batch
 
                 await asyncio.to_thread(request_stop_batch, arg1)
-                await query.answer(text="🛑 Stopping after current model...")
+                await query.answer(text="🛑 Stopping cleanly after current model (progress saved)...")
+                meta = _active_batch_meta.get(arg1)
+                if meta:
+                    meta["pill_text"] = "🛑 Stopping after current model — progress saved for instant resume..."
+                    await _push_status_pill(context.bot, chat_id, int(meta["draft_id"]), meta["pill_text"])
                 return
 
             if action == "btrj":
@@ -1652,6 +1909,83 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
             )
         raise ApplicationHandlerStop
 
+    async def _boot_resume_batches() -> None:
+        """On bot startup, seamlessly auto-resume interrupted batches or offer 1-tap Resume cards."""
+        global _BOOT_RESUME_STARTED
+        try:
+            await asyncio.sleep(6.0)
+            # Ignore abandoned apps rebuilt during transient connect retries
+            if getattr(adapter, "_app", app) is not app:
+                return
+            bot_username = str(getattr(app.bot, "username", "") or "").lower()
+            if not bot_username:
+                try:
+                    me = await app.bot.get_me()
+                    bot_username = str(getattr(me, "username", "") or "").lower()
+                except Exception:
+                    return
+            if not _matches_configured_bot(bot_username):
+                return
+            if _BOOT_RESUME_STARTED:
+                return
+            _BOOT_RESUME_STARTED = True
+
+            _ensure_bin_on_path()
+            from spray_batch import format_batch_resume_card, list_resumable_batches, save_batch
+            from spray_notify import load_profile_env
+
+            resumable = await asyncio.to_thread(list_resumable_batches)
+            if not resumable:
+                return
+            env = await asyncio.to_thread(load_profile_env)
+            fallback_cid = str(env.get("TELEGRAM_HOME_CHANNEL") or "").strip()
+            if not fallback_cid:
+                allowed_list = [x.strip() for x in (env.get("TELEGRAM_ALLOWED_USERS") or "").split(",") if x.strip()]
+                fallback_cid = allowed_list[0] if allowed_list else ""
+
+            for entry in resumable:
+                cid_raw = str(entry.get("chat_id") or fallback_cid).strip()
+                if not cid_raw:
+                    continue
+                try:
+                    cid_int = int(cid_raw)
+                except ValueError:
+                    continue
+                bid = str(entry["batch_id"])
+                if entry.get("was_interrupted"):
+                    mcode = "a" if entry.get("publish_mode") == "agent" else "h"
+                    logger.info(
+                        "[sprayland-inline] Auto-resuming batch %s at #%d of %d (%s) in mode=%s.",
+                        bid,
+                        int(entry.get("next_num") or 1),
+                        int(entry.get("total") or 1),
+                        entry.get("next_title") or "",
+                        mcode,
+                    )
+                    await _launch_batch_publish(
+                        app.bot,
+                        cid_int,
+                        bid,
+                        mcode,
+                        approve_all_flag=False,
+                        resumed=True,
+                    )
+                elif not entry.get("resume_notified_at"):
+                    b_obj = entry["batch"]
+                    rtxt, rrows = format_batch_resume_card(b_obj)
+                    await app.bot.send_message(
+                        chat_id=cid_int,
+                        text=rtxt,
+                        reply_markup=_to_ptb_markup(rrows),
+                        disable_web_page_preview=True,
+                    )
+                    b_obj["resume_notified_at"] = int(time.time())
+                    await asyncio.to_thread(save_batch, b_obj)
+        except asyncio.CancelledError:
+            return
+        except Exception as exc:
+            logger.warning("[sprayland-inline] boot auto-resume check failed: %s", exc, exc_info=True)
+
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, _on_pending_concept_edit), group=-1)
     app.add_handler(CallbackQueryHandler(_on_callback, pattern=r"^spl:"))
     app.add_handler(MessageHandler(filters.TEXT & filters.Regex(_GLP_RE), _on_glp_code))
@@ -1667,7 +2001,11 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
             _on_alerts_trigger,
         )
     )
-    logger.info("[sprayland-inline] Registered Telegram spl:* inline buttons, concept edit reply handler, /target, /alerts & instant GLP pairing handler.")
+    try:
+        asyncio.get_running_loop().create_task(_boot_resume_batches())
+    except RuntimeError:
+        pass
+    logger.info("[sprayland-inline] Registered Telegram spl:* inline buttons, live status pill, boot batch auto-resume, /target, /alerts & instant GLP pairing handler.")
 
 
 def register(ctx: Any) -> None:

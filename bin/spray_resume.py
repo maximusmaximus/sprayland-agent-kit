@@ -225,8 +225,16 @@ def resume_from_offline(
     }
     _atomic_write(cp, cur)
 
+    resumable_batches: List[Dict[str, Any]] = []
+    try:
+        from spray_batch import format_batch_resume_card, list_resumable_batches
+
+        resumable_batches = list_resumable_batches(state_dir=state_dir)
+    except Exception:
+        resumable_batches = []
+
     if notify:
-        should_ping = boot or bool(resumed) or bool(urgent_lands) or (offline_s >= 300)
+        should_ping = boot or bool(resumed) or bool(urgent_lands) or bool(resumable_batches) or (offline_s >= 300)
         if should_ping:
             lines = ["🟢 SPRAY.LAND Agent Online & Ready to Find Land"]
             if offline_s >= 60:
@@ -234,6 +242,8 @@ def resume_from_offline(
                 lines.append(f"• Resumed after ~{mins}m offline — state & cursor intact.")
             if resumed:
                 lines.append(f"• Resumed {len(resumed)} interrupted job(s).")
+            if resumable_batches:
+                lines.append(f"• {len(resumable_batches)} approved 3D batch(es) ready to resume where left off.")
             if pending_previews:
                 lines.append(f"• {len(pending_previews)} 3D model preview(s) awaiting your approval.")
             if urgent_lands:
@@ -243,6 +253,10 @@ def resume_from_offline(
                 lines.append("")
                 lines.append(pairing_instructions_text())
             send_telegram("\n".join(lines), preset="kitchen-sink")
+
+            for rb in resumable_batches[:2]:
+                rcard, rrows = format_batch_resume_card(rb["batch"])
+                send_telegram(rcard, inline_rows=rrows, disable_preview=True)
 
             if boot:
                 sres = suggest_next_open_plaza(state_dir=state_dir)
@@ -258,6 +272,8 @@ def resume_from_offline(
         "resumed_count": len(resumed),
         "resumed": resumed,
         "rejected_tampered": rejected_tampered,
+        "resumable_batches_count": len(resumable_batches),
+        "resumable_batches": [{k: v for k, v in rb.items() if k != "batch"} for rb in resumable_batches],
         "pending_previews_count": len(pending_previews),
         "urgent_lands": urgent_lands,
     }

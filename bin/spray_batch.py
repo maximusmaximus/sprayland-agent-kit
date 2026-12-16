@@ -872,6 +872,186 @@ def first_failed_index(batch: Dict[str, Any]) -> Optional[int]:
     return None
 
 
+def format_progress_bar(done: int, total: int, width: int = 10) -> str:
+    tot = max(1, int(total))
+    dn = max(0, min(tot, int(done)))
+    filled = int(round((dn / float(tot)) * width))
+    pct = int(round((dn / float(tot)) * 100.0))
+    return f"{'█' * filled}{'░' * (width - filled)} {dn}/{tot} ({pct}%)"
+
+
+def format_live_pill_text(
+    batch: Dict[str, Any],
+    *,
+    phase: str = "placing",
+    item_title: str = "",
+    item_num: int = 1,
+    next_in_s: int = 0,
+    eta_min: int = 0,
+    done_total: Optional[int] = None,
+    remaining: Optional[int] = None,
+    failed: Optional[int] = None,
+    resumed_from: int = 0,
+) -> str:
+    """Compact live status string for Telegram's floating sendMessageDraft pop-up pill."""
+    title = str(batch.get("title") or "Batch")[:36]
+    c = batch_counts(batch)
+    total = max(1, c["total"])
+    done_n = c["placed"] + c["submitted"] if done_total is None else int(done_total)
+    rem_n = (c["approved"] + c["failed"]) if remaining is None else int(remaining)
+    fail_n = c["failed"] if failed is None else int(failed)
+    bar = format_progress_bar(done_n, total, width=10)
+
+    if phase == "starting":
+        if resumed_from > 0:
+            line2 = f"🔄 Resuming from #{item_num} of {total}: {item_title or 'next model'}"
+        else:
+            line2 = f"▶ Starting #{item_num} of {total}: {item_title or 'first model'}"
+    elif phase == "claiming":
+        line2 = f"🗺️ Claiming land for #{item_num} of {total}: {item_title}"
+    elif phase == "waiting":
+        wait_s = max(1, int(next_in_s))
+        line2 = f"⏳ Next up #{item_num} of {total}: {item_title} (in {wait_s}s)"
+    elif phase == "retrying":
+        wait_s = max(1, int(next_in_s))
+        line2 = f"🔁 Rate-limit pause · retrying #{item_num} ({item_title}) in {wait_s}s"
+    elif phase == "done_item":
+        line2 = f"✅ Placed #{item_num}: {item_title}"
+    elif phase == "failed_item":
+        line2 = f"⚠️ Issue on #{item_num} ({item_title}) — moving on"
+    else:
+        line2 = f"▶ Placing #{item_num} of {total}: {item_title}"
+
+    eta_part = f" · ~{eta_min}m left" if eta_min > 0 and rem_n > 0 else ""
+    fail_part = f" · ⚠️ {fail_n}" if fail_n > 0 else ""
+    icon = "⏳" if phase in ("waiting", "retrying") else ("🔄" if phase == "starting" and resumed_from > 0 else "🚀")
+    return (
+        f"{icon} {title} · {bar}\n"
+        f"{line2}\n"
+        f"✅ {done_n} placed · ⏳ {rem_n} left{fail_part}{eta_part}"
+    )
+
+
+def format_live_toast_text(batch: Dict[str, Any]) -> str:
+    """Short <=185-char status line for Telegram's native callback toast pop-up pill."""
+    c = batch_counts(batch)
+    total = max(1, c["total"])
+    done_n = c["placed"] + c["submitted"]
+    rem_n = c["approved"] + c["failed"]
+    ls = batch.get("live_state") if isinstance(batch.get("live_state"), dict) else {}
+    cur_t = str(ls.get("current_title") or "")[:28]
+    phase = str(ls.get("phase") or batch.get("status") or "")
+    eta_m = int(ls.get("eta_min") or 0)
+    next_s = int(ls.get("next_in_s") or 0)
+    eta_txt = f", ~{eta_m}m" if eta_m > 0 else ""
+    if phase == "waiting" and cur_t and next_s > 0:
+        msg = f"⏳ {done_n}/{total} placed · Next: {cur_t} in {next_s}s ({rem_n} left{eta_txt})"
+    elif cur_t and batch.get("status") == "publishing":
+        msg = f"🚀 {done_n}/{total} placed · Now: {cur_t} ({rem_n} left{eta_txt})"
+    elif batch.get("status") == "completed":
+        msg = f"✅ Done! {done_n}/{total} models placed."
+    elif batch.get("status") == "paused":
+        msg = f"⏸️ Paused at {done_n}/{total} placed · {rem_n} ready to resume."
+    else:
+        msg = f"📋 {done_n}/{total} placed · {rem_n} left."
+    return msg[:185]
+
+
+def list_resumable_batches(
+    state_dir: Optional[Path] = None,
+    *,
+    max_age_s: int = 48 * 3600,
+) -> List[Dict[str, Any]]:
+    """Return active/interrupted/paused batches that still have approved or failed items waiting to place."""
+    now = time.time()
+    out: List[Dict[str, Any]] = []
+    bdir = _batches_dir(state_dir)
+    for p in sorted(bdir.glob("bat_*.json"), key=lambda x: x.stat().st_mtime, reverse=True):
+        try:
+            b = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        st = str(b.get("status") or "")
+        if st in ("completed", "cancelled"):
+            continue
+        created = float(b.get("created_at") or 0)
+        if created and (now - created) > max_age_s:
+            continue
+        c = batch_counts(b)
+        rem = c["approved"] + c["failed"]
+        if rem <= 0:
+            continue
+        items = b.get("items") or []
+        next_idx = 0
+        next_title = ""
+        for idx, it in enumerate(items):
+            if it.get("decision") in ("approved", "failed"):
+                next_idx = idx
+                next_title = str(it.get("title") or f"Model {idx + 1}")
+                break
+        out.append({
+            "batch_id": b["batch_id"],
+            "title": b.get("title") or "Batch",
+            "status": st,
+            "was_interrupted": (st == "publishing") or bool(b.get("auto_resume")),
+            "publish_mode": str(b.get("publish_mode") or "agent"),
+            "chat_id": str(b.get("chat_id") or ""),
+            "total": c["total"],
+            "done": c["placed"] + c["submitted"],
+            "approved": c["approved"],
+            "failed": c["failed"],
+            "remaining": rem,
+            "next_index": next_idx,
+            "next_num": next_idx + 1,
+            "next_title": next_title,
+            "resume_notified_at": b.get("resume_notified_at"),
+            "batch": b,
+        })
+    return out
+
+
+def format_batch_resume_card(batch: Dict[str, Any]) -> Tuple[str, List[List[Dict[str, str]]]]:
+    """Plain-English resume card showing exact finished count, next item, and 1-tap Resume buttons."""
+    bid = batch["batch_id"]
+    c = batch_counts(batch)
+    done_n = c["placed"] + c["submitted"]
+    rem_n = c["approved"] + c["failed"]
+    unique_lands, _cn, land_summary = _batch_land_summary(batch)
+    items = batch.get("items") or []
+    next_idx = 0
+    next_title = "next model"
+    for i, it in enumerate(items):
+        if it.get("decision") in ("approved", "failed"):
+            next_idx = i
+            next_title = str(it.get("title") or f"Model {i + 1}")
+            break
+
+    bar = format_progress_bar(done_n, max(1, c["total"]))
+    text = (
+        f"🔄 Ready to Resume — {batch['title']}\n"
+        f"• {'Lands' if unique_lands > 1 else 'Land'}: {land_summary}\n"
+        f"• Progress: {bar}\n"
+        f"• Already finished: {done_n} (skipped automatically)\n"
+        f"• Next up: #{next_idx + 1} of {c['total']} ({next_title}) · {rem_n} left\n\n"
+        "Tap below to pick up right where it left off:"
+    )
+    rows: List[List[Dict[str, str]]] = [
+        [{"text": f"⚡ Resume Instantly ({rem_n} left)", "callback_data": f"spl:btgo:{bid}:a"}],
+        [
+            {"text": f"▶️ Resume as Me ({rem_n})", "callback_data": f"spl:btgo:{bid}:h"},
+            {"text": "🔍 Review Remaining", "callback_data": f"spl:btrv:{bid}:{next_idx}"},
+        ],
+        [
+            {"text": "📋 Summary", "callback_data": f"spl:btsm:{bid}"},
+            {"text": "❌ Cancel Remaining", "callback_data": f"spl:btrj:{bid}"},
+        ],
+    ]
+    pid = str(batch.get("parcel_id") or "").strip().upper()
+    if _is_valid_parcel_id(pid):
+        rows.append([{"text": "🔗 Open Land on SPRAY.LAND", "url": parcel_web_url(pid)}])
+    return text, rows
+
+
 def build_batch_error_recovery_card(
     batch: Optional[Dict[str, Any]],
     err_or_exc: Any,
@@ -1001,12 +1181,25 @@ def count_live_pending_signatures(state_dir: Optional[Path] = None) -> int:
     return 0
 
 
-def _sleep_respecting_stop(batch_id: str, seconds: float, state_dir: Optional[Path]) -> bool:
-    """Sleep up to `seconds` in 1s slices, returning True if stop_requested fired."""
+def _sleep_respecting_stop(
+    batch_id: str,
+    seconds: float,
+    state_dir: Optional[Path],
+    tick_cb: Optional[Callable[[int], None]] = None,
+) -> bool:
+    """Sleep up to `seconds` in 1s slices, optionally emitting countdown ticks and returning True if stop_requested fired."""
     if seconds <= 0:
         return False
     slept = 0.0
+    last_tick = -1
     while slept < seconds:
+        rem_s = max(1, int(math.ceil(seconds - slept)))
+        if tick_cb and (last_tick < 0 or (last_tick - rem_s) >= 3):
+            last_tick = rem_s
+            try:
+                tick_cb(rem_s)
+            except Exception:
+                pass
         step = min(1.0, seconds - slept)
         time.sleep(step)
         slept += step
@@ -1095,11 +1288,15 @@ def publish_approved_batch(
     approve_all_first: bool = False,
     pace_s: float = BATCH_PUBLISH_PACE_S,
     progress_cb: Optional[Callable[[str, List[List[Dict[str, str]]]], None]] = None,
+    pill_cb: Optional[Callable[[str], None]] = None,
+    chat_id: Optional[str] = None,
     state_dir: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """
     Publish user-approved models in a batch one by one with safe pacing, optional sequential
-    per-item `claim_land`, and pending-queue cap protection.
+    per-item `claim_land`, live pop-up pill status updates, and pending-queue cap protection.
+    Automatically skips already placed/submitted items so interrupted or paused batches
+    always resume cleanly right where they finished!
     STRICTLY requires live human Telegram inline button authorization — once the user taps
     Approve All / Publish Approved once, all items run to completion with zero per-item prompts!
     """
@@ -1133,18 +1330,39 @@ def publish_approved_batch(
     batch["status"] = "publishing"
     batch["stop_requested"] = False
     batch["publish_mode"] = mode
+    batch["auto_resume"] = False
+    if chat_id:
+        batch["chat_id"] = str(chat_id)
     save_batch(batch, state_dir)
 
     pid = str(batch.get("parcel_id") or "").strip().upper()
     unique_lands, _claim_n, land_summary = _batch_land_summary(batch)
     link = parcel_web_url(pid) if _is_valid_parcel_id(pid) else "https://spray.land"
-    stop_rows = [[{"text": "🛑 Stop Publishing", "callback_data": f"spl:btst:{batch_id}"}]]
+    live_rows = [[
+        {"text": "📊 Live Status", "callback_data": f"spl:btinfo:{batch_id}"},
+        {"text": "🛑 Stop Publishing", "callback_data": f"spl:btst:{batch_id}"},
+    ]]
 
-    to_run = [it for it in (batch.get("items") or []) if it.get("decision") in ("approved", "failed")]
+    all_items = batch.get("items") or []
+    total_items = max(1, len(all_items))
+    already_done_before = sum(1 for x in all_items if x.get("decision") in ("placed", "submitted"))
+    to_run = [it for it in all_items if it.get("decision") in ("approved", "failed")]
     if not to_run:
-        batch["status"] = "awaiting_review"
+        batch["status"] = "completed" if already_done_before > 0 else "awaiting_review"
         save_batch(batch, state_dir)
-        return {"ok": True, "sent": 0, "remaining": 0, "card": "ℹ️ No approved models left to publish in this batch.", "inline_rows": [[{"text": "🔗 View Land", "url": link}]]}
+        return {
+            "ok": True,
+            "sent": 0,
+            "live": 0,
+            "already_done": already_done_before,
+            "remaining": 0,
+            "card": (
+                f"✅ All {already_done_before} model(s) in {batch['title']} are already placed!"
+                if already_done_before > 0
+                else "ℹ️ No approved models left to publish in this batch."
+            ),
+            "inline_rows": [[{"text": "🔗 View Land", "url": link}]],
+        }
 
     live_pending = count_live_pending_signatures(state_dir) if mode != "agent" else 0
     claimed_count = 0
@@ -1161,6 +1379,88 @@ def publish_approved_batch(
     failed_items: List[Tuple[str, str]] = []
     last_hint = ""
 
+    def _emit_live(
+        phase: str,
+        *,
+        item_title: str,
+        item_num: int,
+        next_in_s: int = 0,
+        update_card: bool = True,
+    ) -> None:
+        done_now = already_done_before + live_count + sent_count + dup_count
+        rem_now = sum(1 for x in (batch.get("items") or []) if x.get("decision") in ("approved", "failed"))
+        step_pace = (
+            MULTI_LAND_AGENT_PACE_S
+            if (pace_s == BATCH_PUBLISH_PACE_S and mode == "agent" and unique_lands > 1)
+            else (pace_s if pace_s > 0 else 4.0)
+        )
+        eta_min = max(1, int(round((rem_now * (step_pace + 2.5)) / 60.0))) if rem_now > 0 else 0
+        pill = format_live_pill_text(
+            batch,
+            phase=phase,
+            item_title=item_title,
+            item_num=item_num,
+            next_in_s=next_in_s,
+            eta_min=eta_min,
+            done_total=done_now,
+            remaining=rem_now,
+            failed=fail_count,
+            resumed_from=already_done_before,
+        )
+        batch["live_state"] = {
+            "phase": phase,
+            "current_num": item_num,
+            "total": total_items,
+            "current_title": item_title,
+            "done_total": done_now,
+            "remaining": rem_now,
+            "failed": fail_count,
+            "next_in_s": int(next_in_s),
+            "eta_min": eta_min,
+            "pill_text": pill,
+            "updated_at": int(time.time()),
+        }
+        save_batch(batch, state_dir)
+        if pill_cb:
+            try:
+                pill_cb(pill)
+            except Exception:
+                pass
+        if update_card and progress_cb:
+            bar = format_progress_bar(done_now, total_items)
+            resume_line = f"• Resumed after {already_done_before} already placed\n" if already_done_before > 0 else ""
+            if phase == "waiting":
+                step_line = f"• Next up: #{item_num} of {total_items} ({item_title}) in {max(1, int(next_in_s))}s"
+            elif phase == "claiming":
+                step_line = f"• Claiming land for #{item_num} of {total_items} ({item_title})..."
+            elif phase == "retrying":
+                step_line = f"• Rate-limit pause — retrying #{item_num} ({item_title}) in {max(1, int(next_in_s))}s..."
+            elif phase == "done_item":
+                step_line = f"• Just placed: #{item_num} of {total_items} ({item_title})"
+            elif phase == "failed_item":
+                step_line = f"• Issue on #{item_num} ({item_title}) — continuing with next model"
+            else:
+                step_line = f"• Now placing: #{item_num} of {total_items} ({item_title})..."
+            prog = (
+                f"{'🔄 Resuming' if already_done_before > 0 else '🚀 Publishing'} {batch['title']} ({land_summary})\n"
+                f"• Progress: {bar}\n"
+                + resume_line
+                + step_line + "\n"
+                + (f"• Claimed: {claimed_count} · " if claimed_count else "• ")
+                + f"Placed live: {already_done_before + live_count}"
+                + (f" · Queued for sign: {sent_count}" if sent_count else "")
+                + (f" · Issues: {fail_count}" if fail_count else "")
+                + (f" · ~{eta_min}m left" if eta_min > 0 else "")
+            )
+            try:
+                progress_cb(prog, live_rows)
+            except Exception:
+                pass
+
+    first_it = to_run[0]
+    first_num = int(first_it.get("index", 0)) + 1
+    _emit_live("starting", item_title=str(first_it.get("title") or f"Model {first_num}"), item_num=first_num, update_card=True)
+
     try:
         for pos, it in enumerate(to_run):
             # Reload to observe Stop button press
@@ -1175,18 +1475,28 @@ def publish_approved_batch(
 
             item_pid = str(it.get("parcel_id") or pid).strip().upper()
             item_title = str(it.get("title") or f"Model {pos + 1}")
+            item_num = int(it.get("index", pos)) + 1
             if pos > 0 and pace_s > 0:
                 eff_pace = (
                     MULTI_LAND_AGENT_PACE_S
                     if (pace_s == BATCH_PUBLISH_PACE_S and mode == "agent" and item_pid != prev_pid)
                     else pace_s
                 )
-                if _sleep_respecting_stop(batch_id, eff_pace, state_dir):
+                if _sleep_respecting_stop(
+                    batch_id,
+                    eff_pace,
+                    state_dir,
+                    tick_cb=lambda rem_s, _t=item_title, _n=item_num: _emit_live(
+                        "waiting", item_title=_t, item_num=_n, next_in_s=rem_s, update_card=False
+                    ),
+                ):
                     stopped_by_user = True
                     break
 
             try:
                 had_claim = isinstance(it.get("claim"), dict) and bool(it.get("claim")) and not it.get("claimed_ok")
+                if had_claim:
+                    _emit_live("claiming", item_title=str(it.get("land_name") or item_title), item_num=item_num, update_card=True)
                 claim_ok, claim_err, need_tok_refresh = _claim_item_land_if_needed(
                     batch_id,
                     it,
@@ -1205,7 +1515,7 @@ def publish_approved_batch(
                     last_hint = info["hint"]
                     fail_count += 1
                     consecutive_failures += 1
-                    save_batch(batch, state_dir)
+                    _emit_live("failed_item", item_title=item_title, item_num=item_num, update_card=True)
                     if consecutive_failures >= 3 and (pos + 1) < len(to_run):
                         paused_for_errors = True
                         break
@@ -1214,6 +1524,7 @@ def publish_approved_batch(
                     claimed_count += 1
                 item_pid = str(it.get("parcel_id") or pid).strip().upper()
 
+                _emit_live("placing", item_title=item_title, item_num=item_num, update_card=True)
                 d_tok = "" if need_tok_refresh else str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
                 res = approve_and_place_draft(
                     draft_id=it["draft_id"],
@@ -1224,7 +1535,15 @@ def publish_approved_batch(
                     state_dir=state_dir,
                 )
                 if not res.get("ok") and res.get("http_status") == 429 and pace_s > 0:
-                    if _sleep_respecting_stop(batch_id, max(14.0, pace_s), state_dir):
+                    retry_s = max(14.0, pace_s)
+                    if _sleep_respecting_stop(
+                        batch_id,
+                        retry_s,
+                        state_dir,
+                        tick_cb=lambda rem_s, _t=item_title, _n=item_num: _emit_live(
+                            "retrying", item_title=_t, item_num=_n, next_in_s=rem_s, update_card=False
+                        ),
+                    ):
                         stopped_by_user = True
                         break
                     d_tok = str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
@@ -1251,7 +1570,7 @@ def publish_approved_batch(
                 last_hint = info["hint"]
                 fail_count += 1
                 consecutive_failures += 1
-                save_batch(batch, state_dir)
+                _emit_live("failed_item", item_title=item_title, item_num=item_num, update_card=True)
                 if consecutive_failures >= 3 and (pos + 1) < len(to_run):
                     paused_for_errors = True
                     break
@@ -1273,11 +1592,13 @@ def publish_approved_batch(
                     lbl = str(it.get("land_name") or it.get("title") or final_pid)
                     placed_lands.append((lbl, final_pid))
                     prev_pid = final_pid
+                _emit_live("done_item", item_title=item_title, item_num=item_num, update_card=True)
             elif res.get("duplicate_pending"):
                 consecutive_failures = 0
                 it["decision"] = "submitted"
                 it["error"] = "Already waiting in your SPRAY.LAND approvals queue"
                 dup_count += 1
+                _emit_live("done_item", item_title=item_title, item_num=item_num, update_card=True)
             else:
                 info = format_user_error(res.get("error") or "Upload failed", item_name=item_title)
                 it["decision"] = "failed"
@@ -1286,24 +1607,7 @@ def publish_approved_batch(
                 last_hint = info["hint"]
                 fail_count += 1
                 consecutive_failures += 1
-
-            save_batch(batch, state_dir)
-
-            if progress_cb and ((pos + 1) % 2 == 0 or pos == 0):
-                cur_lbl = str(it.get("land_name") or it.get("title") or f"Item {pos + 1}")
-                prog = (
-                    f"🚀 Publishing {batch['title']} ({land_summary})...\n"
-                    f"• Progress: {pos + 1} of {len(to_run)} ({cur_lbl})\n"
-                    + (f"• Claimed: {claimed_count} · " if claimed_count else "• ")
-                    + f"Live: {live_count}"
-                    + (f" · Queued for sign: {sent_count}" if sent_count else "")
-                    + (f" · Already pending: {dup_count}" if dup_count else "")
-                    + (f" · Issues: {fail_count}" if fail_count else "")
-                )
-                try:
-                    progress_cb(prog, stop_rows)
-                except Exception:
-                    pass
+                _emit_live("failed_item", item_title=item_title, item_num=item_num, update_card=True)
 
             if consecutive_failures >= 3 and (pos + 1) < len(to_run):
                 paused_for_errors = True
@@ -1321,6 +1625,7 @@ def publish_approved_batch(
     approved_left = sum(1 for x in (batch.get("items") or []) if x.get("decision") == "approved")
     failed_left = sum(1 for x in (batch.get("items") or []) if x.get("decision") == "failed")
     rem = approved_left + failed_left
+    total_done_now = sum(1 for x in (batch.get("items") or []) if x.get("decision") in ("placed", "submitted"))
     mode_code = "a" if mode == "agent" else "h"
     alt_code = "h" if mode_code == "a" else "a"
     alt_lbl = "✅ Try Sign as Me" if alt_code == "h" else "⚡ Try Instant (Agent)"
@@ -1342,12 +1647,15 @@ def publish_approved_batch(
         lines.append(f"📲 Batch Submitted — {batch['title']}" if sent_count else f"✅ Batch Finished — {batch['title']}")
 
     lines.append(f"• {'Lands' if unique_lands > 1 else 'Land'}: {land_summary}")
+    lines.append(f"• Overall progress: {format_progress_bar(total_done_now, total_items)}")
+    if already_done_before:
+        lines.append(f"• Resumed cleanly after {already_done_before} already placed")
     if claimed_count:
         lines.append(f"• Lands claimed automatically: {claimed_count}")
     if sent_count:
         lines.append(f"• Queued for signature: {sent_count}")
     if live_count:
-        lines.append(f"• Placed live instantly (self-signed): {live_count}")
+        lines.append(f"• Placed live this run (self-signed): {live_count}")
     if dup_count:
         lines.append(f"• Already waiting in queue (skipped duplicates): {dup_count}")
     if fail_count:
@@ -1410,6 +1718,8 @@ def publish_approved_batch(
     )
     return {
         "ok": True,
+        "already_done": already_done_before,
+        "total_done": total_done_now,
         "claimed": claimed_count,
         "sent": sent_count,
         "live": live_count,
