@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "contentFingerprint": "a91132b060ad99b1",
+  "contentFingerprint": "768a583868cc0e85",
   "upstreamPlatform": {
     "name": "sprayland-mcp",
     "title": "SPRAY.LAND Spatial 3D & Virtual Land MCP Server",
@@ -9,12 +9,12 @@
     "endpoint": "https://api.spray.land/api/mcp",
     "websiteUrl": "https://spray.land",
     "upstreamRepo": "maximusmaximus/graffiland",
-    "upstreamCommit": "920884595340"
+    "upstreamCommit": "9837c53769ad"
   },
   "stats": {
-    "mcpToolsCount": 64,
+    "mcpToolsCount": 68,
     "officialSkillsCount": 5,
-    "categoriesCount": 8,
+    "categoriesCount": 9,
     "connectedReposCount": 6,
     "catalogModelsCount": 14793
   },
@@ -25,7 +25,7 @@
     },
     {
       "name": "Activities, Triggers & Links",
-      "count": 10
+      "count": 11
     },
     {
       "name": "Auth, Approvals & Status",
@@ -46,6 +46,10 @@
     {
       "name": "Land & Scouting",
       "count": 11
+    },
+    {
+      "name": "Platform & Utilities",
+      "count": 3
     },
     {
       "name": "Transports & Physical Keys",
@@ -71,7 +75,7 @@
       "name": "scout-and-claim-land",
       "description": "Authenticate zero-OAuth with an EVM wallet (EIP-191), scout real-world Virtual Lands, claim dormant parcels, and launch IRL Art Quests.",
       "url": "https://spray.land/.well-known/agent-skills/scout-and-claim-land/SKILL.md",
-      "digest": "sha256:15aeb405ab350af39e32892df3230c741e813845c99624608afcfa67608c828a",
+      "digest": "sha256:a0b81f5be5219e33c592b37b6a1ab35ddb9246930116e5b6e9365c114755c10a",
       "verified": true
     },
     {
@@ -1016,6 +1020,29 @@
       "requiredCount": 1
     },
     {
+      "name": "query_activity_analytics",
+      "category": "Activities, Triggers & Links",
+      "description": "Query interactive action analytics across Activities (plays, completion rate %, avg completion time, top drop-off step), Triggers (fire counts 7d/all, fire rate per land visit, secret unlock success rate), Links & Portal Traffic Graph (cross-land portal clicks), Quests (fill rate, bounties), Physical Consensus Keys (multi-camera success rate), and Transport requests.",
+      "params": [
+        {
+          "name": "category",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
       "name": "validate_activity",
       "category": "Activities, Triggers & Links",
       "description": "Validate a declarative spray-activity-v1 JSON definition (Triggers, Links, Transports, Consensus Keys, Rewards, physicsMeta/handInteraction hooks) without writing.",
@@ -1807,7 +1834,7 @@
     {
       "name": "get_land_telemetry",
       "category": "Land & Scouting",
-      "description": "Read live Virtual Land stewardship metrics, 72-hour agent lease / 28-day human inactivity status, quest completions, qualified IRL human contributors, and 5%/3%/2% revenue split totals.",
+      "description": "Read live Virtual Land stewardship metrics, 72-hour agent lease / 28-day human inactivity status, quest completions, qualified IRL human contributors, 5%/3%/2% revenue split totals, AND full engagement analytics (IRL/Web visitors, dwell time, popularityScore, stars, shares, snapshots, chat velocity, and AR drift health).",
       "params": [
         {
           "name": "parcelId",
@@ -1863,7 +1890,7 @@
     {
       "name": "scout_lands",
       "category": "Land & Scouting",
-      "description": "Scout open real-world spots ready for new Land, dormant parcels needing IRL human First-Spark awakening, and active awakened lands near coordinates.",
+      "description": "Scout open real-world spots ready for new Land, dormant parcels needing IRL human First-Spark awakening, and active awakened lands near coordinates \u2014 enriched with privacy-safe popularityScore, IRL/Web visitor counts, average dwell time, stars, and AR drift risk.",
       "params": [
         {
           "name": "lat",
@@ -2031,6 +2058,190 @@
         }
       ],
       "requiredCount": 1
+    },
+    {
+      "name": "query_land_objects_analytics",
+      "category": "Platform & Utilities",
+      "description": "Query per-object 3D sculpture/model engagement analytics across a Land or region: inspect views, unique inspectors (k-anonymized), average inspect dwell time, snapshots, shares, chat count, attached triggers & fire counts, attached links, asset size, and average client load time in ms.",
+      "params": [
+        {
+          "name": "hasLinks",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "hasTriggers",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "modelType",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "radiusMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "sortBy",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "query_lands_analytics",
+      "category": "Platform & Utilities",
+      "description": "Query sophisticated privacy-safe (k-anonymized, zero-PII) analytics across Virtual Lands to discover popular areas, IRL vs Web visitor counts, total/average/median/p75 dwell time, bounce & engaged rates, 7-day momentum, stars, shares, snapshots, chat velocity, activity plays, trigger fires, DAO/economy state, and coarse AR tracking drift health. Works anonymously (public compact tier, limit <= 25) or authenticated/paired (full breakdowns & peak hours, limit <= 100).",
+      "params": [
+        {
+          "name": "filters",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "geo",
+          "type": "object",
+          "required": false
+        },
+        {
+          "name": "geohashPrefix",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "include",
+          "type": "array",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "nearParcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "offset",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "radiusMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "sortBy",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "sortOrder",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "window",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
+    },
+    {
+      "name": "recommend_land_spots",
+      "category": "Platform & Utilities",
+      "description": "Recommend collision-checked open claimable land spots near high-traffic or high-dwell Virtual Lands (or existing open contribution hubs / dormant 72h awakening-rescue targets). Scores each candidate on foot-traffic gravity, dwell gravity, 7-day momentum, coarse AR drift signal quality, and 72-hour First-Spark survival probability, returning ready-to-use claim_land coordinates.",
+      "params": [
+        {
+          "name": "desiredDepthMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "desiredHeightMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "desiredWidthMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "excludeHighDrift",
+          "type": "boolean",
+          "required": false
+        },
+        {
+          "name": "lat",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "required": false
+        },
+        {
+          "name": "lng",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "nearParcelId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "radiusMeters",
+          "type": "number",
+          "required": false
+        },
+        {
+          "name": "strategy",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 0
     },
     {
       "name": "execute_transport",
@@ -2233,5 +2444,5 @@
       "requiredCount": 3
     }
   ],
-  "syncedAtUtc": "2026-12-10"
+  "syncedAtUtc": "2026-12-16"
 }
