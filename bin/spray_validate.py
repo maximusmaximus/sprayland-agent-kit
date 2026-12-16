@@ -381,13 +381,25 @@ def _self_heal_args_from_error(
 
     # 6. 409 Overlap with existing artwork -> nudge anchorOffset onto nearby open spot
     if ("overlap" in low or "collid" in low or "already occupied" in low) and tool_name in ("load_3d_model_on_land", "put_sculpture_on_land"):
-        offsets = [(1.8, 0.0), (-1.8, 0.0), (0.0, 1.8), (0.0, -1.8)]
-        dx, dz = offsets[min(attempt, len(offsets) - 1)]
         anc = dict(updated.get("anchorOffset") or {"x": 0.0, "y": 0.0, "z": 0.0})
-        anc["x"] = round(float(anc.get("x", 0.0)) + dx, 2)
-        anc["z"] = round(float(anc.get("z", 0.0)) + dz, 2)
+        use_d_keys = any(k in anc for k in ("dx", "dy", "dz"))
+        xk, yk, zk = ("dx", "dy", "dz") if use_d_keys else ("x", "y", "z")
+        cx = float(anc.get(xk, 0.0) or 0.0)
+        cy = float(anc.get(yk, 0.0) or 0.0)
+        cz = float(anc.get(zk, 0.0) or 0.0)
+        # Prefer nudging inward toward parcel center first when placed near an outer edge
+        sx = -1.0 if cx > 2.0 else 1.0
+        sz = -1.0 if cz > 2.0 else 1.0
+        offsets = [(1.8 * sx, 0.0), (0.0, 1.8 * sz), (-1.8 * sx, 0.0), (0.0, -1.8 * sz)]
+        step_x, step_z = offsets[min(attempt, len(offsets) - 1)]
+        nx = round(cx + step_x, 2)
+        ny = round(cy, 2)
+        nz = round(cz + step_z, 2)
+        anc[xk] = nx
+        anc[yk] = ny
+        anc[zk] = nz
         updated["anchorOffset"] = anc
-        return True, updated, f"Shifted anchorOffset to ({anc['x']}, {anc['y']}, {anc['z']}) to avoid overlap"
+        return True, updated, f"Shifted placement position to ({nx}, {ny}, {nz}) to avoid overlap"
 
     # 7. 409 Stale expectedRev -> drop stale rev and retry
     if "expectedrev" in low or "revision" in low or "conflict" in low:
@@ -441,7 +453,10 @@ def submit_mcp_with_self_heal(
 
         if attempt >= max_retries:
             break
-        healed, next_args, note = _self_heal_args_from_error(tool_name, cur_args, res, attempt)
+        try:
+            healed, next_args, note = _self_heal_args_from_error(tool_name, cur_args, res, attempt)
+        except Exception:
+            break
         if not healed:
             break
         adjustments.append(note)
@@ -452,6 +467,113 @@ def submit_mcp_with_self_heal(
         out["auto_adjustments"] = adjustments
         return out
     return last_res
+
+
+def format_user_error(
+    err_or_exc: Any,
+    *,
+    item_name: str = "",
+    context: str = "",
+) -> Dict[str, str]:
+    """
+    Translate any raw backend error or unexpected Python exception into a clear, plain-English
+    explanation + actionable recovery hint (never raw `'y'`, KeyError, tracebacks, or snake_case).
+    """
+    is_exc = isinstance(err_or_exc, BaseException)
+    raw = (str(err_or_exc) or "").strip()
+    low = raw.lower()
+    target = f"'{item_name}'" if item_name else (context or "this item")
+
+    # Never leak tiny raw Python KeyError strings like "'y'" or "None"
+    if isinstance(err_or_exc, KeyError) or (is_exc and len(raw) <= 12):
+        return {
+            "category": "internal",
+            "summary": f"Hit a coordinate or data-formatting issue while placing {target}.",
+            "hint": "Your already-placed models are safe. Tap Retry to try again, or Skip Failed to place the rest.",
+        }
+
+    if "overlap" in low or "collid" in low or "already occupied" in low:
+        return {
+            "category": "overlap",
+            "summary": f"{target} overlaps another sculpture or sits too close to an existing piece.",
+            "hint": "Tap Retry (we'll nudge it slightly), or tap Skip Failed to place the rest and adjust this one afterward.",
+        }
+
+    if any(k in low for k in ("exceeds maximum", "out of bounds", "outside", "parcel bounds", "maxsafescale", "too tall", "too wide", "volume", "footprint")):
+        return {
+            "category": "bounds",
+            "summary": f"{target} extends past your land's width, depth, or height limits.",
+            "hint": "Tap Skip Failed to place the other models now, or shrink this model / expand your land first.",
+        }
+
+    if "429" in low or "rate limit" in low or "too many requests" in low or "free starter" in low or "mint slot" in low:
+        return {
+            "category": "rate_limit",
+            "summary": "SPRAY.LAND asked us to pause briefly (rate limit or land slot unlocking).",
+            "hint": "Your progress is saved — wait a few seconds and tap Continue Remaining.",
+        }
+
+    if "already waiting" in low or "duplicate" in low or "pending signature" in low or "pending approval" in low:
+        return {
+            "category": "duplicate",
+            "summary": f"{target} is already waiting in your SPRAY.LAND approvals list.",
+            "hint": "Open SPRAY.LAND on your other device to confirm it, or tap Try Instant to place via your agent wallet.",
+        }
+
+    if any(k in low for k in ("frozen", "not allowed", "forbidden", "403", "unauthorized", "401", "permission", "not sculpture creator")):
+        return {
+            "category": "permission",
+            "summary": f"SPRAY.LAND did not allow placing {target} under the current mode (the land may be frozen or require the owner account).",
+            "hint": "Try the alternate placement mode below (Sign as Me vs. Instant), or check the land's settings on SPRAY.LAND.",
+        }
+
+    if any(k in low for k in ("4 mb", "exceeds 4", "too large", "150,000", "triangle", "too many faces")):
+        return {
+            "category": "size_limit",
+            "summary": f"{target} is over SPRAY.LAND's 3D file size or detail limit.",
+            "hint": "Tap Skip Failed to place the other models, then ask me to simplify this one.",
+        }
+
+    if any(k in low for k in ("upside down", "mirrored", "floating", "orientation")):
+        return {
+            "category": "orientation",
+            "summary": f"{target} failed the upright 3D orientation check.",
+            "hint": "Tap Skip Failed to finish the rest, then ask me to rebuild this model upright.",
+        }
+
+    if any(k in low for k in ("timeout", "timed out", "connection", "502", "503", "504", "bad gateway", "network", "unreachable", "reset by peer")):
+        return {
+            "category": "network",
+            "summary": "Temporary hiccup connecting to SPRAY.LAND.",
+            "hint": "Nothing was lost — tap Retry / Continue below to pick right back up.",
+        }
+
+    if any(k in low for k in ("expired", "no longer available", "not found", "query is too old")):
+        return {
+            "category": "expired",
+            "summary": f"That button or preview for {target} has expired.",
+            "hint": "Tap Batch Summary / Refresh below, or ask me to re-send a fresh preview.",
+        }
+
+    if is_exc:
+        return {
+            "category": "unexpected",
+            "summary": f"Hit an unexpected hiccup while processing {target}.",
+            "hint": "Your completed items are safe. Tap Retry to try again, or Skip Failed to keep going with the rest.",
+        }
+
+    # Clean up arbitrary backend text so it's readable plain English without raw IDs or backticks
+    clean = re.sub(r"`+", "", raw)
+    clean = re.sub(r"\b(?:sigreq|prop|drf|cnc|bat|spl1)_[A-Za-z0-9_-]+", "this request", clean)
+    clean = re.sub(r"\bGLAND-[A-Z0-9]{6,}\b", "this land", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    if len(clean) < 6:
+        clean = f"SPRAY.LAND could not place {target} right now."
+    return {
+        "category": "other",
+        "summary": clean[:180],
+        "hint": "Tap Retry to try again, Skip Failed to place the rest, or switch between Instant and Sign as Me.",
+    }
 
 
 # ---------------------------------------------------------------------------

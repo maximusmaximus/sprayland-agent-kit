@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import logging
 import math
 import secrets
 import time
@@ -43,7 +44,9 @@ from spray_models3d import (
 )
 from spray_notify import _tg_photo_delivered, send_photo, send_telegram
 from spray_preview import parse_glb_triangles, render_preview_png
-from spray_validate import inspect_glb_orientation, sanitize_description, sanitize_title
+from spray_validate import format_user_error, inspect_glb_orientation, sanitize_description, sanitize_title
+
+logger = logging.getLogger(__name__)
 
 BATCH_PUBLISH_PACE_S = 12.0
 MULTI_LAND_AGENT_PACE_S = 5.0
@@ -748,12 +751,14 @@ def format_item_review_card(batch: Dict[str, Any], idx: int) -> Tuple[Optional[s
 
     item_land_lbl = str(it.get("land_name") or batch.get("land_name") or "your land")
     claim_tag = " (will auto-claim)" if isinstance(it.get("claim"), dict) and it.get("claim") and not it.get("claimed_ok") else ""
+    err_line = f"• Issue: {it['error']}\n" if it.get("decision") == "failed" and it.get("error") else ""
     caption = (
         f"🔍 Model {idx + 1} of {n} — {it['title']}\n"
         f"• Land: {item_land_lbl}{claim_tag}\n"
         f"• Size: {w_m:.2f} × {h_m:.2f} × {d_m:.2f}m ({h_ft:.1f} ft tall)\n"
         f"• {it.get('description') or ''}\n"
-        f"• Status: {dec_lbl}  ({c['approved']} approved · {c['rejected']} rejected)"
+        + err_line
+        + f"• Status: {dec_lbl}  ({c['approved']} approved · {c['rejected']} rejected)"
     )
 
     prev_idx = (idx - 1) % n
@@ -841,6 +846,95 @@ def request_stop_batch(batch_id: str, *, state_dir: Optional[Path] = None) -> Di
     batch["stop_requested"] = True
     save_batch(batch, state_dir)
     return {"ok": True, "batch": batch}
+
+
+def skip_failed_items(batch_id: str, *, state_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Mark failed items as skipped so the remaining approved items in the batch can publish immediately."""
+    batch = load_batch(batch_id, state_dir)
+    if not batch:
+        return {"ok": False, "error": "That review batch expired."}
+    skipped = 0
+    for it in batch.get("items") or []:
+        if it.get("decision") == "failed":
+            it["decision"] = "skipped"
+            skipped += 1
+    if batch.get("status") == "publishing":
+        batch["status"] = "paused"
+    save_batch(batch, state_dir)
+    remaining = sum(1 for it in (batch.get("items") or []) if it.get("decision") == "approved")
+    return {"ok": True, "skipped": skipped, "remaining": remaining, "batch": batch}
+
+
+def first_failed_index(batch: Dict[str, Any]) -> Optional[int]:
+    for i, it in enumerate(batch.get("items") or []):
+        if it.get("decision") == "failed":
+            return i
+    return None
+
+
+def build_batch_error_recovery_card(
+    batch: Optional[Dict[str, Any]],
+    err_or_exc: Any,
+    *,
+    batch_id: str = "",
+    mode: str = "agent",
+    item_name: str = "",
+) -> Tuple[str, List[List[Dict[str, str]]]]:
+    """Build a clear plain-English error report with actionable recovery buttons (never a dead end)."""
+    bid = (batch or {}).get("batch_id") or batch_id
+    title = (batch or {}).get("title") or "Your Batch"
+    info = format_user_error(err_or_exc, item_name=item_name, context=title)
+    mode_code = "a" if mode == "agent" else "h"
+    alt_code = "h" if mode_code == "a" else "a"
+    alt_lbl = "✅ Try Sign as Me" if alt_code == "h" else "⚡ Try Instant (Agent)"
+
+    lines = [f"⚠️ Publishing Paused — {title}"]
+    rows: List[List[Dict[str, str]]] = []
+    if batch:
+        c = batch_counts(batch)
+        unique_lands, _cn, land_summary = _batch_land_summary(batch)
+        done_n = c["placed"] + c["submitted"]
+        approved_left = c["approved"]
+        failed_n = c["failed"]
+        rem = approved_left + failed_n
+        lines.append(f"• {'Lands' if unique_lands > 1 else 'Land'}: {land_summary}")
+        lines.append(f"• Progress saved: {done_n} placed · {rem} remaining" + (f" ({failed_n} had an issue)" if failed_n else ""))
+        lines.append(f"• What happened: {info['summary']}")
+        lines.append(f"\n💡 Options: {info['hint']}")
+
+        if rem > 0 and bid:
+            row1: List[Dict[str, str]] = [
+                {"text": f"▶️ Retry & Continue ({rem})", "callback_data": f"spl:btgo:{bid}:{mode_code}"},
+            ]
+            if failed_n > 0 and approved_left > 0:
+                row1.append({"text": f"⏭️ Skip Failed ({approved_left})", "callback_data": f"spl:btsf:{bid}:{mode_code}"})
+            else:
+                row1.append({"text": alt_lbl, "callback_data": f"spl:btgo:{bid}:{alt_code}"})
+            rows.append(row1)
+            row2: List[Dict[str, str]] = []
+            if failed_n > 0 and approved_left > 0:
+                row2.append({"text": alt_lbl, "callback_data": f"spl:btgo:{bid}:{alt_code}"})
+            if failed_n > 0:
+                row2.append({"text": "🔍 Inspect Failed", "callback_data": f"spl:btfl:{bid}"})
+            row2.append({"text": "📋 Batch Summary", "callback_data": f"spl:btsm:{bid}"})
+            rows.append(row2[:3])
+        elif bid:
+            rows.append([{"text": "📋 Batch Summary", "callback_data": f"spl:btsm:{bid}"}])
+
+        pid = str(batch.get("parcel_id") or "").strip().upper()
+        if _is_valid_parcel_id(pid):
+            rows.append([{"text": "🔗 Open Land on SPRAY.LAND", "url": parcel_web_url(pid)}])
+    else:
+        lines.append(f"• What happened: {info['summary']}")
+        lines.append(f"\n💡 Options: {info['hint']}")
+        if bid:
+            rows.append([
+                {"text": "▶️ Retry Publishing", "callback_data": f"spl:btgo:{bid}:{mode_code}"},
+                {"text": "📋 Batch Summary", "callback_data": f"spl:btsm:{bid}"},
+            ])
+        rows.append([{"text": "🔗 Open SPRAY.LAND", "url": "https://spray.land"}])
+
+    return "\n".join(lines), rows
 
 
 def format_approve_all_confirm_card(
@@ -1058,129 +1152,178 @@ def publish_approved_batch(
     live_count = 0
     dup_count = 0
     fail_count = 0
+    consecutive_failures = 0
     paused_for_cap = False
+    paused_for_errors = False
     stopped_by_user = False
     prev_pid = ""
     placed_lands: List[Tuple[str, str]] = []
+    failed_items: List[Tuple[str, str]] = []
+    last_hint = ""
 
-    for pos, it in enumerate(to_run):
-        # Reload to observe Stop button press
-        fresh = load_batch(batch_id, state_dir)
-        if fresh and fresh.get("stop_requested"):
-            stopped_by_user = True
-            break
-
-        if mode != "agent" and live_pending >= PENDING_QUEUE_SOFT_CAP:
-            paused_for_cap = True
-            break
-
-        item_pid = str(it.get("parcel_id") or pid).strip().upper()
-        if pos > 0 and pace_s > 0:
-            eff_pace = (
-                MULTI_LAND_AGENT_PACE_S
-                if (pace_s == BATCH_PUBLISH_PACE_S and mode == "agent" and item_pid != prev_pid)
-                else pace_s
-            )
-            if _sleep_respecting_stop(batch_id, eff_pace, state_dir):
+    try:
+        for pos, it in enumerate(to_run):
+            # Reload to observe Stop button press
+            fresh = load_batch(batch_id, state_dir)
+            if fresh and fresh.get("stop_requested"):
                 stopped_by_user = True
                 break
 
-        had_claim = isinstance(it.get("claim"), dict) and bool(it.get("claim")) and not it.get("claimed_ok")
-        claim_ok, claim_err, need_tok_refresh = _claim_item_land_if_needed(
-            batch_id,
-            it,
-            mode=mode,
-            pace_s=pace_s,
-            state_dir=state_dir,
-        )
-        if not claim_ok:
-            if "stopped by user" in claim_err.lower():
-                stopped_by_user = True
+            if mode != "agent" and live_pending >= PENDING_QUEUE_SOFT_CAP:
+                paused_for_cap = True
                 break
-            it["decision"] = "failed"
-            it["error"] = f"Claim failed: {claim_err}"[:180]
-            fail_count += 1
-            save_batch(batch, state_dir)
-            continue
-        if had_claim and claim_err != "already_claimed":
-            claimed_count += 1
-        item_pid = str(it.get("parcel_id") or pid).strip().upper()
 
-        d_tok = "" if need_tok_refresh else str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
-        res = approve_and_place_draft(
-            draft_id=it["draft_id"],
-            confirm_token=d_tok,
-            mode=mode,
-            allow_inline_refresh=True,
-            force_resubmit=False,
-            state_dir=state_dir,
-        )
-        if not res.get("ok") and res.get("http_status") == 429 and pace_s > 0:
-            if _sleep_respecting_stop(batch_id, max(14.0, pace_s), state_dir):
-                stopped_by_user = True
-                break
-            d_tok = str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
-            res = approve_and_place_draft(
-                draft_id=it["draft_id"],
-                confirm_token=d_tok,
-                mode=mode,
-                allow_inline_refresh=True,
-                force_resubmit=False,
-                state_dir=state_dir,
-            )
+            item_pid = str(it.get("parcel_id") or pid).strip().upper()
+            item_title = str(it.get("title") or f"Model {pos + 1}")
+            if pos > 0 and pace_s > 0:
+                eff_pace = (
+                    MULTI_LAND_AGENT_PACE_S
+                    if (pace_s == BATCH_PUBLISH_PACE_S and mode == "agent" and item_pid != prev_pid)
+                    else pace_s
+                )
+                if _sleep_respecting_stop(batch_id, eff_pace, state_dir):
+                    stopped_by_user = True
+                    break
 
-        if res.get("ok"):
-            if res.get("requiresConfirmation"):
+            try:
+                had_claim = isinstance(it.get("claim"), dict) and bool(it.get("claim")) and not it.get("claimed_ok")
+                claim_ok, claim_err, need_tok_refresh = _claim_item_land_if_needed(
+                    batch_id,
+                    it,
+                    mode=mode,
+                    pace_s=pace_s,
+                    state_dir=state_dir,
+                )
+                if not claim_ok:
+                    if "stopped by user" in claim_err.lower():
+                        stopped_by_user = True
+                        break
+                    info = format_user_error(claim_err, item_name=str(it.get("land_name") or item_title))
+                    it["decision"] = "failed"
+                    it["error"] = info["summary"]
+                    failed_items.append((item_title, info["summary"]))
+                    last_hint = info["hint"]
+                    fail_count += 1
+                    consecutive_failures += 1
+                    save_batch(batch, state_dir)
+                    if consecutive_failures >= 3 and (pos + 1) < len(to_run):
+                        paused_for_errors = True
+                        break
+                    continue
+                if had_claim and claim_err != "already_claimed":
+                    claimed_count += 1
+                item_pid = str(it.get("parcel_id") or pid).strip().upper()
+
+                d_tok = "" if need_tok_refresh else str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
+                res = approve_and_place_draft(
+                    draft_id=it["draft_id"],
+                    confirm_token=d_tok,
+                    mode=mode,
+                    allow_inline_refresh=True,
+                    force_resubmit=False,
+                    state_dir=state_dir,
+                )
+                if not res.get("ok") and res.get("http_status") == 429 and pace_s > 0:
+                    if _sleep_respecting_stop(batch_id, max(14.0, pace_s), state_dir):
+                        stopped_by_user = True
+                        break
+                    d_tok = str((load_draft(it["draft_id"], state_dir) or {}).get("confirm_token") or "")
+                    res = approve_and_place_draft(
+                        draft_id=it["draft_id"],
+                        confirm_token=d_tok,
+                        mode=mode,
+                        allow_inline_refresh=True,
+                        force_resubmit=False,
+                        state_dir=state_dir,
+                    )
+            except Exception as item_exc:
+                logger.warning(
+                    "[spray_batch] unexpected error placing item %s (%s) in batch %s",
+                    pos,
+                    item_title,
+                    batch_id,
+                    exc_info=True,
+                )
+                info = format_user_error(item_exc, item_name=item_title)
+                it["decision"] = "failed"
+                it["error"] = info["summary"]
+                failed_items.append((item_title, info["summary"]))
+                last_hint = info["hint"]
+                fail_count += 1
+                consecutive_failures += 1
+                save_batch(batch, state_dir)
+                if consecutive_failures >= 3 and (pos + 1) < len(to_run):
+                    paused_for_errors = True
+                    break
+                continue
+
+            if res.get("ok"):
+                consecutive_failures = 0
+                if res.get("requiresConfirmation"):
+                    it["decision"] = "submitted"
+                    sent_count += 1
+                    live_pending += 1
+                else:
+                    it["decision"] = "placed"
+                    live_count += 1
+                it["error"] = ""
+                final_pid = str(res.get("parcelId") or item_pid).strip().upper()
+                if _is_valid_parcel_id(final_pid):
+                    it["parcel_id"] = final_pid
+                    lbl = str(it.get("land_name") or it.get("title") or final_pid)
+                    placed_lands.append((lbl, final_pid))
+                    prev_pid = final_pid
+            elif res.get("duplicate_pending"):
+                consecutive_failures = 0
                 it["decision"] = "submitted"
-                sent_count += 1
-                live_pending += 1
+                it["error"] = "Already waiting in your SPRAY.LAND approvals queue"
+                dup_count += 1
             else:
-                it["decision"] = "placed"
-                live_count += 1
-            it["error"] = ""
-            final_pid = str(res.get("parcelId") or item_pid).strip().upper()
-            if _is_valid_parcel_id(final_pid):
-                it["parcel_id"] = final_pid
-                lbl = str(it.get("land_name") or it.get("title") or final_pid)
-                placed_lands.append((lbl, final_pid))
-                prev_pid = final_pid
-        elif res.get("duplicate_pending"):
-            it["decision"] = "submitted"
-            it["error"] = "Already waiting in your SPRAY.LAND approvals queue"
-            dup_count += 1
-        else:
-            it["decision"] = "failed"
-            it["error"] = str(res.get("error") or "Upload failed")[:180]
-            fail_count += 1
+                info = format_user_error(res.get("error") or "Upload failed", item_name=item_title)
+                it["decision"] = "failed"
+                it["error"] = info["summary"]
+                failed_items.append((item_title, info["summary"]))
+                last_hint = info["hint"]
+                fail_count += 1
+                consecutive_failures += 1
 
+            save_batch(batch, state_dir)
+
+            if progress_cb and ((pos + 1) % 2 == 0 or pos == 0):
+                cur_lbl = str(it.get("land_name") or it.get("title") or f"Item {pos + 1}")
+                prog = (
+                    f"🚀 Publishing {batch['title']} ({land_summary})...\n"
+                    f"• Progress: {pos + 1} of {len(to_run)} ({cur_lbl})\n"
+                    + (f"• Claimed: {claimed_count} · " if claimed_count else "• ")
+                    + f"Live: {live_count}"
+                    + (f" · Queued for sign: {sent_count}" if sent_count else "")
+                    + (f" · Already pending: {dup_count}" if dup_count else "")
+                    + (f" · Issues: {fail_count}" if fail_count else "")
+                )
+                try:
+                    progress_cb(prog, stop_rows)
+                except Exception:
+                    pass
+
+            if consecutive_failures >= 3 and (pos + 1) < len(to_run):
+                paused_for_errors = True
+                break
+    finally:
+        rem = sum(1 for x in (batch.get("items") or []) if x.get("decision") in ("approved", "failed"))
+        if stopped_by_user or paused_for_cap or paused_for_errors or fail_count > 0:
+            batch["status"] = "paused" if rem > 0 else "completed"
+        elif rem == 0:
+            batch["status"] = "completed"
+        else:
+            batch["status"] = "awaiting_review"
         save_batch(batch, state_dir)
 
-        if progress_cb and ((pos + 1) % 2 == 0 or pos == 0):
-            cur_lbl = str(it.get("land_name") or it.get("title") or f"Item {pos + 1}")
-            prog = (
-                f"🚀 Publishing {batch['title']} ({land_summary})...\n"
-                f"• Progress: {pos + 1} of {len(to_run)} ({cur_lbl})\n"
-                + (f"• Claimed: {claimed_count} · " if claimed_count else "• ")
-                + f"Live: {live_count}"
-                + (f" · Queued for sign: {sent_count}" if sent_count else "")
-                + (f" · Already pending: {dup_count}" if dup_count else "")
-                + (f" · Failed: {fail_count}" if fail_count else "")
-            )
-            try:
-                progress_cb(prog, stop_rows)
-            except Exception:
-                pass
-
-    rem = sum(1 for x in (batch.get("items") or []) if x.get("decision") in ("approved", "failed"))
-    if stopped_by_user or paused_for_cap:
-        batch["status"] = "paused"
-    elif rem == 0:
-        batch["status"] = "completed"
-    else:
-        batch["status"] = "awaiting_review"
-    save_batch(batch, state_dir)
-
+    approved_left = sum(1 for x in (batch.get("items") or []) if x.get("decision") == "approved")
+    failed_left = sum(1 for x in (batch.get("items") or []) if x.get("decision") == "failed")
+    rem = approved_left + failed_left
     mode_code = "a" if mode == "agent" else "h"
+    alt_code = "h" if mode_code == "a" else "a"
+    alt_lbl = "✅ Try Sign as Me" if alt_code == "h" else "⚡ Try Instant (Agent)"
     first_live_pid = placed_lands[0][1] if placed_lands else (pid if _is_valid_parcel_id(pid) else "")
     final_link = parcel_web_url(first_live_pid) if first_live_pid else "https://spray.land"
 
@@ -1189,6 +1332,12 @@ def publish_approved_batch(
         lines.append(f"🛑 Publishing Paused — {batch['title']}")
     elif paused_for_cap:
         lines.append(f"⏸️ Paused Safely to Protect Your Queue — {batch['title']}")
+    elif paused_for_errors:
+        lines.append(f"⚠️ Publishing Paused After Repeated Issues — {batch['title']}")
+    elif fail_count > 0 and (live_count + sent_count) > 0:
+        lines.append(f"⚠️ Batch Partially Placed — {batch['title']}")
+    elif fail_count > 0:
+        lines.append(f"⚠️ Could Not Place Batch Yet — {batch['title']}")
     else:
         lines.append(f"📲 Batch Submitted — {batch['title']}" if sent_count else f"✅ Batch Finished — {batch['title']}")
 
@@ -1202,9 +1351,18 @@ def publish_approved_batch(
     if dup_count:
         lines.append(f"• Already waiting in queue (skipped duplicates): {dup_count}")
     if fail_count:
-        lines.append(f"• Failed: {fail_count}")
+        lines.append(f"• Could not place: {fail_count}")
     if rem:
-        lines.append(f"• Remaining ready to send: {rem}")
+        lines.append(f"• Remaining: {rem}")
+
+    if failed_items:
+        lines.append("\nWhat went wrong:")
+        for nm, reason in failed_items[:4]:
+            lines.append(f"• {nm}: {reason}")
+        if len(failed_items) > 4:
+            lines.append(f"• ...and {len(failed_items) - 4} more item(s)")
+        if last_hint:
+            lines.append(f"\n💡 Options: {last_hint}")
 
     if unique_lands > 1 and placed_lands:
         lines.append("")
@@ -1225,14 +1383,31 @@ def publish_approved_batch(
     if paused_for_cap:
         lines.append("After approving or clearing older requests, tap Continue Remaining below.")
 
-    final_rows: List[List[Dict[str, str]]] = [
-        [{"text": "✍️ Confirm on SPRAY.LAND" if (sent_count or dup_count) else "🔗 View Live on SPRAY.LAND", "url": final_link}]
-    ]
+    final_rows: List[List[Dict[str, str]]] = []
     if rem > 0:
-        final_rows.append([
-            {"text": f"▶️ Continue Remaining ({rem})", "callback_data": f"spl:btgo:{batch_id}:{mode_code}"},
-            {"text": "📋 Summary", "callback_data": f"spl:btsm:{batch_id}"},
-        ])
+        row1: List[Dict[str, str]] = [
+            {
+                "text": f"▶️ Retry Failed ({rem})" if (failed_left and approved_left == 0) else f"▶️ Retry & Continue ({rem})",
+                "callback_data": f"spl:btgo:{batch_id}:{mode_code}",
+            },
+        ]
+        if failed_left > 0 and approved_left > 0:
+            row1.append({"text": f"⏭️ Skip Failed ({approved_left})", "callback_data": f"spl:btsf:{batch_id}:{mode_code}"})
+        else:
+            row1.append({"text": alt_lbl, "callback_data": f"spl:btgo:{batch_id}:{alt_code}"})
+        final_rows.append(row1)
+
+        row2: List[Dict[str, str]] = []
+        if failed_left > 0 and approved_left > 0:
+            row2.append({"text": alt_lbl, "callback_data": f"spl:btgo:{batch_id}:{alt_code}"})
+        if failed_left > 0:
+            row2.append({"text": "🔍 Inspect Failed", "callback_data": f"spl:btfl:{batch_id}"})
+        row2.append({"text": "📋 Summary", "callback_data": f"spl:btsm:{batch_id}"})
+        final_rows.append(row2[:3])
+
+    final_rows.append(
+        [{"text": "✍️ Confirm on SPRAY.LAND" if (sent_count or dup_count) else "🔗 View Live on SPRAY.LAND", "url": final_link}]
+    )
     return {
         "ok": True,
         "claimed": claimed_count,
@@ -1242,7 +1417,9 @@ def publish_approved_batch(
         "failed": fail_count,
         "remaining": rem,
         "paused_for_cap": paused_for_cap,
+        "paused_for_errors": paused_for_errors,
         "stopped": stopped_by_user,
+        "failed_items": [{"title": nm, "reason": r} for nm, r in failed_items],
         "placed_lands": [{"land_name": lbl, "parcelId": lpid, "url": parcel_web_url(lpid)} for lbl, lpid in placed_lands],
         "card": "\n".join(lines),
         "inline_rows": final_rows,

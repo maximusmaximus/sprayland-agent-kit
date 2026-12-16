@@ -244,9 +244,18 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                         disable_web_page_preview=True,
                     )
                 else:
+                    from spray_validate import format_user_error
+
+                    info = format_user_error(res.get("error") or "Claim failed", context="that land")
                     await context.bot.send_message(
                         chat_id=chat_id,
-                        text=f"❌ Couldn't claim spot: {res.get('error', 'Unknown error')}",
+                        text=f"⚠️ Couldn't Claim That Spot\n• What happened: {info['summary']}\n\n💡 Options: {info['hint']}",
+                        reply_markup=_to_ptb_markup([
+                            [
+                                {"text": "🔁 Try Again", "callback_data": f"spl:claim:{arg1}"},
+                                {"text": "⏭️ Next Open Spot", "callback_data": "spl:next:0"},
+                            ]
+                        ]),
                         disable_web_page_preview=True,
                     )
                 return
@@ -274,9 +283,18 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                         disable_web_page_preview=True,
                     )
                 else:
+                    from spray_validate import format_user_error
+
+                    info = format_user_error(res.get("error") or "Auto-claim stopped", context="auto-claiming")
                     await context.bot.send_message(
                         chat_id=chat_id,
-                        text=f"❌ Auto-claim stopped: {res.get('error', 'Unknown error')}",
+                        text=f"⚠️ Auto-Claim Paused\n• What happened: {info['summary']}\n\n💡 Options: {info['hint']}",
+                        reply_markup=_to_ptb_markup([
+                            [
+                                {"text": "🔁 Retry Auto-Claim", "callback_data": f"spl:auto:{cid}"},
+                                {"text": "⏭️ Next Wide Area", "callback_data": "spl:next:0"},
+                            ]
+                        ]),
                         disable_web_page_preview=True,
                     )
                 return
@@ -423,8 +441,18 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                         disable_web_page_preview=True,
                     )
                 else:
+                    from spray_validate import format_user_error
+
+                    info = format_user_error(res.get("error") or "3D build failed", context="this 3D build")
                     await status_msg.edit_text(
-                        text=f"❌ Couldn't build the 3D model right now: {res.get('error', 'Please try again.')}",
+                        text=f"⚠️ Couldn't Build 3D Model Right Now\n• What happened: {info['summary']}\n\n💡 Options: {info['hint']}",
+                        reply_markup=_to_ptb_markup([
+                            [
+                                {"text": "🔁 Retry 3D Build", "callback_data": f"spl:build3d:{arg1}"},
+                                {"text": "✨ Refine Concept", "callback_data": f"spl:imp:{arg1}"},
+                            ],
+                            [{"text": "❌ Discard Concept", "callback_data": f"spl:cancelc:{arg1}"}],
+                        ]),
                         disable_web_page_preview=True,
                     )
                 return
@@ -564,8 +592,28 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                         disable_web_page_preview=True,
                     )
                 else:
+                    from spray_http import parcel_web_url
+                    from spray_validate import format_user_error
+
+                    info = format_user_error(res.get("error") or "Placement failed", item_name=title_lbl)
+                    err_pid = str(draft.get("parcel_id") or "")
+                    alt_row: List[Dict[str, str]] = [
+                        {"text": "🔁 Retry", "callback_data": f"spl:{action}:{arg1}"},
+                        {
+                            "text": "✅ Try Sign as Me" if is_instant else "⚡ Try Instant",
+                            "callback_data": f"spl:{'apr3d' if is_instant else 'apr3da'}:{arg1}",
+                        },
+                    ]
+                    row2: List[Dict[str, str]] = [{"text": "❌ Discard Preview", "callback_data": f"spl:reject3d:{arg1}"}]
+                    if err_pid.startswith("GLAND-"):
+                        row2.append({"text": "🔗 Open Land", "url": parcel_web_url(err_pid)})
                     await status_msg.edit_text(
-                        text=f"❌ Could not place '{title_lbl}': {res.get('error', 'Please try again in a moment.')}",
+                        text=(
+                            f"⚠️ Could Not Place '{title_lbl}'\n"
+                            f"• What happened: {info['summary']}\n"
+                            f"\n💡 Options: {info['hint']}"
+                        ),
+                        reply_markup=_to_ptb_markup([alt_row, row2]),
                         disable_web_page_preview=True,
                     )
                 return
@@ -709,22 +757,61 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                 )
                 return
 
-            if action == "btgo":
-                from spray_batch import load_batch, publish_approved_batch
+            if action == "btfl":
+                from spray_batch import first_failed_index, format_batch_hub_card, load_batch
+
+                batch_obj = await asyncio.to_thread(load_batch, arg1)
+                if not batch_obj:
+                    await query.answer(text="Batch expired.")
+                    await context.bot.send_message(chat_id=chat_id, text="⚠️ That review batch expired. Ask me to re-stage a fresh preview.")
+                    return
+                fidx = first_failed_index(batch_obj)
+                if fidx is None:
+                    await query.answer(text="No failed models left!")
+                    htxt, hrows = format_batch_hub_card(batch_obj)
+                    await context.bot.send_message(
+                        chat_id=chat_id,
+                        text=htxt,
+                        reply_markup=_to_ptb_markup(hrows),
+                        disable_web_page_preview=True,
+                    )
+                    return
+                await query.answer(text=f"Opening failed model #{fidx + 1}...")
+                await _send_batch_item_photo(context.bot, chat_id, batch_obj, fidx)
+                return
+
+            if action in ("btgo", "btsf"):
+                from spray_batch import (
+                    build_batch_error_recovery_card,
+                    load_batch,
+                    publish_approved_batch,
+                    save_batch,
+                    skip_failed_items,
+                )
                 from spray_models3d import human_inline_button_context
 
                 mcode = "a" if arg2 == "a" else "h"
-                approve_all_flag = (arg3 == "all")
+                approve_all_flag = (action == "btgo" and arg3 == "all")
                 existing_task = _active_batch_tasks.get(arg1)
                 if existing_task and not existing_task.done():
                     await query.answer(text="⏳ Already publishing this batch!")
                     return
-                batch_obj = await asyncio.to_thread(load_batch, arg1)
+                if action == "btsf":
+                    sk = await asyncio.to_thread(skip_failed_items, arg1)
+                    if not sk.get("ok"):
+                        await query.answer(text="Batch expired.")
+                        await context.bot.send_message(chat_id=chat_id, text="⚠️ That review batch expired. Ask me to stage a fresh preview.")
+                        return
+                    batch_obj = sk["batch"]
+                    toast_msg = f"⏭️ Skipped {sk.get('skipped', 0)} failed — publishing {sk.get('remaining', 0)} remaining..."
+                else:
+                    batch_obj = await asyncio.to_thread(load_batch, arg1)
+                    toast_msg = "🚀 Starting paced publish to SPRAY.LAND..."
                 if not batch_obj:
                     await query.answer(text="Batch expired.")
-                    await context.bot.send_message(chat_id=chat_id, text="❌ That review batch expired.")
+                    await context.bot.send_message(chat_id=chat_id, text="⚠️ That review batch expired. Ask me to stage a fresh preview.")
                     return
-                await query.answer(text="🚀 Starting paced publish to SPRAY.LAND...")
+                await query.answer(text=toast_msg)
                 stop_mk = _to_ptb_markup([[{"text": "🛑 Stop Publishing", "callback_data": f"spl:btst:{arg1}"}]])
                 status_msg = await context.bot.send_message(
                     chat_id=chat_id,
@@ -759,18 +846,38 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
                 async def _bg_job() -> None:
                     try:
                         res_p = await asyncio.to_thread(_run_pub)
-                        ftxt = res_p.get("card") or (f"❌ Publishing stopped: {res_p.get('error', 'Unknown error')}")
-                        fmk = _to_ptb_markup(res_p.get("inline_rows") or [])
+                        if res_p.get("card"):
+                            ftxt = res_p["card"]
+                            frows = res_p.get("inline_rows") or []
+                        else:
+                            latest_b = await asyncio.to_thread(load_batch, arg1)
+                            ftxt, frows = build_batch_error_recovery_card(
+                                latest_b,
+                                res_p.get("error") or "Publishing paused",
+                                batch_id=arg1,
+                                mode="agent" if mcode == "a" else "hybrid",
+                            )
                         await status_msg.edit_text(
                             text=ftxt,
-                            reply_markup=fmk,
+                            reply_markup=_to_ptb_markup(frows),
                             disable_web_page_preview=True,
                         )
                     except Exception as exc:
-                        logger.warning("[sprayland-inline] batch publish error: %s", exc)
+                        logger.warning("[sprayland-inline] batch publish error (%s): %s", arg1, exc, exc_info=True)
                         try:
+                            latest_b = await asyncio.to_thread(load_batch, arg1)
+                            if latest_b and latest_b.get("status") == "publishing":
+                                latest_b["status"] = "paused"
+                                await asyncio.to_thread(save_batch, latest_b)
+                            etxt, erows = build_batch_error_recovery_card(
+                                latest_b,
+                                exc,
+                                batch_id=arg1,
+                                mode="agent" if mcode == "a" else "hybrid",
+                            )
                             await status_msg.edit_text(
-                                text=f"❌ Publishing hit an error: {str(exc)[:180]}",
+                                text=etxt,
+                                reply_markup=_to_ptb_markup(erows),
                                 disable_web_page_preview=True,
                             )
                         except Exception:
@@ -1304,7 +1411,29 @@ def _wire_sprayland_telegram(app: Any, adapter: Any) -> None:
             await query.answer(text="Unknown button action.")
         except Exception as exc:
             logger.error("[sprayland-inline] callback '%s' error: %s", data, exc, exc_info=True)
-            await context.bot.send_message(chat_id=chat_id, text=f"❌ Action error: {str(exc)[:180]}")
+            try:
+                from spray_validate import format_user_error
+
+                info = format_user_error(exc, context="that button action")
+                err_txt = (
+                    "⚠️ Could Not Finish That Action\n"
+                    f"• What happened: {info['summary']}\n"
+                    f"\n💡 Options: {info['hint']}"
+                )
+            except Exception:
+                err_txt = "⚠️ Could not finish that action right now.\n\n💡 Options: Try tapping the button again or refresh your alerts below."
+            rec_rows = [
+                [
+                    {"text": "🔄 Refresh Alerts", "callback_data": "spl:alerts:all"},
+                    {"text": "🔗 Open SPRAY.LAND", "url": "https://spray.land"},
+                ]
+            ]
+            await context.bot.send_message(
+                chat_id=chat_id,
+                text=err_txt,
+                reply_markup=_to_ptb_markup(rec_rows),
+                disable_web_page_preview=True,
+            )
 
     async def _on_glp_code(update: Any, context: Any) -> None:
         """Instantly activate pasted GLP-XXXX-XXXX-XXXX-XXXX pairing codes on @your_sprayland_bot."""

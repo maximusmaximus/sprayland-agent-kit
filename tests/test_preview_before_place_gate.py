@@ -417,6 +417,113 @@ class TestPreviewBeforePlaceGate(unittest.TestCase):
             self.assertIn("https://spray.land/?land=GLAND-DEMO5002", pub["card"])
             self.assertIn("https://spray.land/?land=GLAND-DEMO5003", pub["card"])
 
+    def test_overlap_nudge_dx_dy_dz_no_keyerror_and_actionable_batch_error_recovery(self) -> None:
+        import spray_validate as sv
+
+        # 1) Overlap nudge with dx/dy/dz anchorOffset must NEVER throw KeyError('y') and should shift inward!
+        calls: list[dict] = []
+
+        def _fake_mcp(tool, args, **kw):
+            calls.append(dict(args))
+            if len(calls) == 1:
+                return {"ok": False, "http_status": 409, "error": "Sculpture overlaps existing artwork"}
+            return {"ok": True, "data": {"sculptureId": "sc_nudged_ok"}}
+
+        res = sv.submit_mcp_with_self_heal(
+            "load_3d_model_on_land",
+            {
+                "parcelId": "GLAND-DEMO6001",
+                "title": "Edge Pillar",
+                "description": "Tall corner pillar placed near the outer edge of the land.",
+                "anchorOffset": {"dx": -56.0, "dy": 0.0, "dz": 0.0, "yaw": 0.0, "scale": 1.0},
+            },
+            call_fn=_fake_mcp,
+            mode="agent",
+        )
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("dx", calls[1]["anchorOffset"])
+        self.assertNotIn("x", calls[1]["anchorOffset"])
+        self.assertAlmostEqual(calls[1]["anchorOffset"]["dx"], -54.2, places=2)  # Nudged inward from -56 toward 0!
+        self.assertAlmostEqual(calls[1]["anchorOffset"]["dy"], 0.0, places=2)
+
+        # 2) format_user_error never exposes raw "'y'" or KeyError to users
+        info = sv.format_user_error(KeyError("y"), item_name="Edge Pillar")
+        self.assertNotEqual(info["summary"].strip(), "'y'")
+        self.assertNotIn("KeyError", info["summary"])
+        self.assertIn("Edge Pillar", info["summary"])
+        self.assertTrue(info["hint"])
+
+        # 3) Unexpected per-item exception inside publish_approved_batch is caught cleanly, keeps placing rest,
+        #    resets batch status (never stuck in 'publishing'), and provides concrete recovery buttons!
+        with tempfile.TemporaryDirectory() as td:
+            sdir = Path(td)
+            g0 = _write_sample_rocket(sdir / "e0.glb", 0)
+            g1 = _write_sample_rocket(sdir / "e1.glb", 1)
+            g2 = _write_sample_rocket(sdir / "e2.glb", 2)
+            created = sb.create_review_batch(
+                parcel_id="GLAND-DEMO6001",
+                land_name="Ocean Plaza",
+                batch_title="Plaza Trio",
+                items=[
+                    {"glb_path": str(g0), "title": "Pillar One"},
+                    {"glb_path": str(g1), "title": "Pillar Two"},
+                    {"glb_path": str(g2), "title": "Pillar Three"},
+                ],
+                render_pbr=False,
+                send_tg=False,
+                state_dir=sdir,
+            )
+            bid = created["batch_id"]
+
+            def _boom_on_second(draft_id, **_kw):
+                d = sm.load_draft(draft_id, sdir)
+                t = (d.get("place_params") or {}).get("title")
+                if t == "Pillar Two":
+                    raise KeyError("y")
+                return {"ok": True, "parcelId": "GLAND-DEMO6001", "requiresConfirmation": False}
+
+            gw_env = {k: v for k, v in os.environ.items() if not k.startswith(("HERMES_KERNEL_", "HERMES_RPC_"))}
+            gw_env["HERMES_AGENT"] = "true"
+            fake_gw = types.ModuleType("gateway.run")
+            with (
+                patch.dict(os.environ, gw_env, clear=True),
+                patch.dict(sys.modules, {"gateway.run": fake_gw}),
+                patch.object(sb, "approve_and_place_draft", side_effect=_boom_on_second),
+            ):
+                secret = sm.register_inline_ui_gate(_DummyTgApp())
+                with sm.human_inline_button_context(secret):
+                    pub = sb.publish_approved_batch(bid, mode="agent", approve_all_first=True, pace_s=0.0, state_dir=sdir)
+
+            self.assertTrue(pub["ok"], pub)
+            self.assertEqual(pub["live"], 2)  # Pillar One & Pillar Three still placed!
+            self.assertEqual(pub["failed"], 1)
+            self.assertEqual(pub["remaining"], 1)
+            self.assertNotIn("'y'", pub["card"])
+            self.assertIn("Pillar Two", pub["card"])
+            self.assertIn("Options:", pub["card"])
+            cbs = [b.get("callback_data", "") for r in pub["inline_rows"] for b in r]
+            self.assertIn(f"spl:btgo:{bid}:a", cbs)
+            self.assertIn(f"spl:btgo:{bid}:h", cbs)
+            self.assertIn(f"spl:btfl:{bid}", cbs)
+            self.assertIn(f"spl:btsm:{bid}", cbs)
+            # Batch must NOT remain stuck in "publishing"
+            b_after = sb.load_batch(bid, sdir)
+            self.assertEqual(b_after["status"], "paused")
+            self.assertEqual(sb.first_failed_index(b_after), 1)
+
+            # Skip Failed marks Pillar Two skipped cleanly
+            sk = sb.skip_failed_items(bid, state_dir=sdir)
+            self.assertTrue(sk["ok"])
+            self.assertEqual(sk["skipped"], 1)
+            self.assertIsNone(sb.first_failed_index(sk["batch"]))
+
+            # Fallback recovery card helper also includes plain-English diagnosis + recovery buttons
+            rcard, rrows = sb.build_batch_error_recovery_card(b_after, KeyError("y"), mode="agent", item_name="Pillar Two")
+            self.assertNotIn("'y'", rcard)
+            self.assertIn("Options:", rcard)
+            self.assertTrue(len(rrows) >= 2)
+
 
 if __name__ == "__main__":
     unittest.main()
