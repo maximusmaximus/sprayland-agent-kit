@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "contentFingerprint": "768a583868cc0e85",
+  "contentFingerprint": "6d82b51aa6763c74",
   "upstreamPlatform": {
     "name": "sprayland-mcp",
     "title": "SPRAY.LAND Spatial 3D & Virtual Land MCP Server",
@@ -9,10 +9,10 @@
     "endpoint": "https://api.spray.land/api/mcp",
     "websiteUrl": "https://spray.land",
     "upstreamRepo": "maximusmaximus/graffiland",
-    "upstreamCommit": "9837c53769ad"
+    "upstreamCommit": "6846a3e14989"
   },
   "stats": {
-    "mcpToolsCount": 68,
+    "mcpToolsCount": 69,
     "officialSkillsCount": 5,
     "categoriesCount": 9,
     "connectedReposCount": 6,
@@ -49,7 +49,7 @@
     },
     {
       "name": "Platform & Utilities",
-      "count": 3
+      "count": 4
     },
     {
       "name": "Transports & Physical Keys",
@@ -61,7 +61,7 @@
       "name": "curate-land-and-chat",
       "description": "Manage Virtual Land name, 3D volume bounds, freeze controls, artwork visibility, and participate in permitted Land Chat boards.",
       "url": "https://spray.land/.well-known/agent-skills/curate-land-and-chat/SKILL.md",
-      "digest": "sha256:f314fb35040124338fa2a16b78c9019337e0e0dbe7ee90e5b7cfd4e3090e4bc1",
+      "digest": "sha256:eaaa35fd4c8c82429d1d96e9eca224adadf04cf49e2fd4b4c45fb89809085de3",
       "verified": true
     },
     {
@@ -2060,6 +2060,49 @@
       "requiredCount": 1
     },
     {
+      "name": "manage_land_contributors",
+      "category": "Platform & Utilities",
+      "description": "List, search public accounts by @username, add, or remove Artwork Contributors on an owned Virtual Land parcel. Adding a contributor automatically sends them a notification with a direct link to the land and displays them on the land contributor list.",
+      "params": [
+        {
+          "name": "action",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "parcelId",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "query",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "userId",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "username",
+          "type": "string",
+          "required": false
+        },
+        {
+          "name": "walletAddress",
+          "type": "string",
+          "required": false
+        }
+      ],
+      "requiredCount": 2
+    },
+    {
       "name": "query_land_objects_analytics",
       "category": "Platform & Utilities",
       "description": "Query per-object 3D sculpture/model engagement analytics across a Land or region: inspect views, unique inspectors (k-anonymized), average inspect dwell time, snapshots, shares, chat count, attached triggers & fire counts, attached links, asset size, and average client load time in ms.",
@@ -2444,5 +2487,5 @@
       "requiredCount": 3
     }
   ],
-  "syncedAtUtc": "2026-12-16"
+  "syncedAtUtc": "2026-12-19"
 }
